@@ -1,0 +1,29 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=16 n=5 ==
+terminate called after throwing an instance of 'c10::Error'
+  what():  Tried to register multiple backend fallbacks for the same dispatch key Conjugate; previous registration registered at /home/muller/下载/javacpp-mini-pytorch2/pytorch/cppbuild/linux-x86_64/pytorch/aten/src/ATen/ConjugateFallback.cpp:17, new registration registered at /home/muller/下载/javacpp-mini-pytorch2/pytorch/cppbuild/linux-x86_64/pytorch/aten/src/ATen/ConjugateFallback.cpp:17
+Exception raised from registerFallback at /home/muller/下载/javacpp-mini-pytorch2/pytorch/cppbuild/linux-x86_64/pytorch/aten/src/ATen/core/dispatch/Dispatcher.cpp:448 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0xa6 (0x756232d75a86 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libc10.so)
+frame #1: c10::detail::torchCheckFail(char const*, char const*, unsigned int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0xc9 (0x756232ce442f in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libc10.so)
+frame #2: c10::Dispatcher::registerFallback(c10::DispatchKey, c10::KernelFunction, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0xa63 (0x7561ba8d47d3 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #3: torch::Library::_fallback(torch::CppFunction&&) & + 0x230 (0x7561ba91ee00 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #4: <unknown function> + 0x1b18d62 (0x7561ba518d62 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #5: <unknown function> + 0x1b1a125 (0x7561ba51a125 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #6: <unknown function> + 0x1a6ca4e (0x7561ba46ca4e in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #7: <unknown function> + 0x67cf (0x756b324657cf in /lib64/ld-linux-x86-64.so.2)
+frame #8: <unknown function> + 0x68e4 (0x756b324658e4 in /lib64/ld-linux-x86-64.so.2)
+frame #9: _dl_catch_exception + 0x140 (0x756b324615b0 in /lib64/ld-linux-x86-64.so.2)
+frame #10: <unknown function> + 0xe219 (0x756b3246d219 in /lib64/ld-linux-x86-64.so.2)
+frame #11: _dl_catch_exception + 0xa3 (0x756b32461513 in /lib64/ld-linux-x86-64.so.2)
+frame #12: <unknown function> + 0xe6ca (0x756b3246d6ca in /lib64/ld-linux-x86-64.so.2)
+frame #13: <unknown function> + 0x9ff84 (0x756b3229ff84 in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #14: _dl_catch_exception + 0xa3 (0x756b32461513 in /lib64/ld-linux-x86-64.so.2)
+frame #15: <unknown function> + 0x2659 (0x756b32461659 in /lib64/ld-linux-x86-64.so.2)
+frame #16: <unknown function> + 0x9fa73 (0x756b3229fa73 in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #17: dlopen + 0x6b (0x756b322a003b in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #18: <unknown function> + 0xe709b6 (0x756b318709b6 in /home/muller/.jdks/graalvm-jdk-25/lib/server/libjvm.so)
+frame #19: <unknown function> + 0xe70ecd (0x756b31870ecd in /home/muller/.jdks/graalvm-jdk-25/lib/server/libjvm.so)
+frame #20: JVM_LoadLibrary + 0x76 (0x756b3151f266 in /home/muller/.jdks/graalvm-jdk-25/lib/server/libjvm.so)
+frame #21: Java_jdk_internal_loader_NativeLibraries_load + 0x24c (0x756b307c66ac in /home/muller/.jdks/graalvm-jdk-25/lib/libjava.so)
+frame #22: [0x756b19fdeac5]
+
+./scripts/run-bench.sh: 第 22 行： 2917336 已中止                  （核心已转储） java --enable-native-access=ALL-UNNAMED -Xmx8g -Djava.library.path="$LD_LIBRARY_PATH" -cp "target/classes:$RT:$CP" org.bytedeco.inferpeak.app.main bench "$MODEL" "$MAXNEW" "$N"

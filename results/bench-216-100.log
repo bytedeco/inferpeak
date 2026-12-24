@@ -1,0 +1,62 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=32 n=100 ==
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors] tensors=311
+[safetensors] model.layers.17.input_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.7.self_attn.k_proj.weight dtype=BF16 shape=[1024,1024] nbytes=2097152
+[safetensors] model.layers.10.self_attn.q_proj.weight dtype=BF16 shape=[2048,1024] nbytes=4194304
+[safetensors] model.layers.10.mlp.up_proj.weight dtype=BF16 shape=[3072,1024] nbytes=6291456
+[WeightLoader] shard 1/1 model.safetensors (1.50 GB) -> CUDA
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x7f014dd34070,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x7f014dd34070,deallocatorAddress=0x7f0125c2e720]] cuda=true
+GEN ms=406 promptTok=6 outTok=8
+WARMUP:   请用中文回答，不要
+[  1] chunkMs=700 promptTok=6 outTok=32 ans=  请用中文翻译这句话，然后用中文翻译这句话，然后用中文翻译这句话，然后用中文翻译这句话，然后用中文翻译这句话，
+[  2] chunkMs=700 promptTok=9 outTok=32 ans=北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+北京
+
+
+[  3] chunkMs=700 promptTok=9 outTok=32 ans= 人工智能（AI）是指通过计算机系统来模拟人类智能，以完成某些复杂任务的能力。人工智能可以应用于很多领域，比如医疗、金融、
+[ 20] chunkMs=700 promptTok=10 outTok=32 ans=  请用中文回答。
+好的，用户让我列出保持健康生活五条，用中文回答。首先，我需要确定用户的需求是什么。他们
+[ 40] chunkMs=700 promptTok=23 outTok=32 ans= 
+
+首先，我需要确定每个数字的大小关系。首先，5比2大，所以5在2的前面。然后，5比9大
+[ 60] chunkMs=663 promptTok=10 outTok=32 ans=  用中文回答，不要用英文单词，用中文标点，不要用标点符号，不要用数字，不要用符号，不要用
+[ 80] chunkMs=650 promptTok=6 outTok=32 ans=为什么天空是蓝色的？为什么天空是蓝色的？为什么天空是蓝色的？为什么天空是蓝色的？为什么天空是蓝色的？为什么天空
+[100] chunkMs=687 promptTok=14 outTok=32 ans=要点：你认为在当前的科技发展背景下，人工智能在医疗领域中的应用有哪些？关键词：______、______、______。
+答案：
+== INFERPEAK BENCH RESULT ==
+prompts_ok=100/100 total_ms=3416 prompt_tokens=801 out_tokens_approx=3200
+throughput_out_tok_s=936.77
+throughput_total_tok_s=1171.25
+avg_ms_per_prompt=34.2
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

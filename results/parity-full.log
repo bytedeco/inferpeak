@@ -1,0 +1,44 @@
+== INFERPEAK PURE PARITY ==
+fp16       sqnr=  81.79 dB out0=-2.4973 bytes=256
+bf16       sqnr=  56.46 dB out0=-3.2483 bytes=256
+int8-g64   sqnr=  42.82 dB out0=-1.9500 bytes=768
+int8-row   sqnr=  47.49 dB out0=-3.9156 bytes=512
+mxint8     sqnr=  48.03 dB out0=-2.0000 bytes=512
+int4-g64   sqnr=  18.03 dB out0=126.0000 bytes=768
+mxint4     sqnr=  25.49 dB out0=0.0000 bytes=512
+mxfp8      sqnr=  31.02 dB out0=-19.8250 bytes=512
+mxfp4      sqnr=  25.49 dB out0=0.0000 bytes=512
+nvfp8      sqnr=  43.61 dB out0=0.3306 bytes=512
+nvfp4      sqnr=  29.26 dB out0=0.0000 bytes=512
+int4-row   sqnr=  23.24 dB out0=0.0000 bytes=512
+silu=0.7310586
+moe out0=-2.5375834E-4
+feeds=a:3:true,b:3:true
+events=List(SchedEvent(a,Some(10),false,None), SchedEvent(b,Some(151645),true,None)) stats={"hits":0,"entries":1,"misses":2,"max_sequences":4,"cached_tokens_read":0,"capacity":8,"max_model_len":4096}
+multimodalLcp=0
+trim=1,4,5
+prefillCkpt=100,500,900
+lookahead=
+rms=0.36514834,0.7302967,1.095445,1.4605933
+route=RouteItem(1,0.54644907),RouteItem(2,0.45355088)
+slru={"hits":1,"misses":2,"evictions":0,"resident_bytes":300,"probation_bytes":200,"protected_bytes":100,"entries":2,"max_resident_experts":512} contains1=true
+dflash topk=TopkItem(1,2.0),TopkItem(2,1.0) depth=3 state0=5.634707
+swiglu out0=0.0088459635 slabs=24576,24576,848
+vision smartResize=192x384 mrope=1431633920,0
+vision multimodal empty=false ropeDelta=-4 keys=3
+ui visible=2 trunc=hello w… bytes=0.0 MiB num=1,234,567 clock=01:01:01 tokS=6.666666666666667 spark=0,4,7
+qwen rms=0.6324554,1.2649108 conv=0.0,0.7310586
+qwen split qkv=0.0,1.0,2.0,3.0,4.0,5.0,6.0,7.0 z=8.0,9.0,10.0,11.0 b=10.0,11.0 a=20.0,21.0
+qwen4 shortconv=1.761594,3.928055
+qwen4 ngrams=41,102 prev=42,999
+qwen4 ngramsFor=38,125 prev=7,999
+prism hadamard back=1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0
+fixture shape=1536/96 out0=-0.05130928 maxErr=0.0
+surgecore cdiv=4 pages=16 chain=4 ver=5/4
+linear layout stride=128 param=0
+linearAttention stateValidate ok
+server mem=65742798848 expertCache=25769803776 cfg=Qwen3-0.6B
+[checkpoint] model_type=qwen3 text=qwen3 layers=28 width=1024 shards=1 tensors=311 bits=null group=null hasEmbed=true
+[checkpoint] embed dims=151936x1024 row0len=1024 row0=-0.009277344,0.033691406,-0.07470703
+[checkpoint] layer0 q_proj outlen=2048 out0=0.002298255
+ALL_INFERPEAK_PARITY_PASS

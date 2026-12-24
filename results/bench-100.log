@@ -1,0 +1,137 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=32 n=100 ==
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.gc_count_getter_t
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors] tensors=311
+[safetensors] model.layers.2.post_attention_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.7.input_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.22.input_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.18.self_attn.k_proj.weight dtype=BF16 shape=[1024,1024] nbytes=2097152
+[safetensors] embed getTensor skipped (dtype meta only): class [B cannot be cast to class [Ljava.lang.Object; ([B and [Ljava.lang.Object; are in module java.base of loader 'bootstrap')
+[WeightLoader] 分片 1/1 model.safetensors (1.50 GB) -> CUDA
+[WeightLoader] 分片 1 已载入设备并释放文件映射 (剩余 pin=0)
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x765751b06fa0,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x765751b06fa0,deallocatorAddress=0x76729642e720]] cuda=true
+GEN ms=823 promptTok=6 outTok=14
+WARMUP: 你好，请简单介绍一下自己。  请用中文回答，不要
+GEN ms=1241 promptTok=6 outTok=38
+[  1] ms=1242 promptTok=6 outTok~38 ans=请用一句话介绍自己。  用中文表达，简洁明了，口语化，不要太正式。  用“我”开头，然后加上“是”和“的
+GEN ms=1222 promptTok=9 outTok=41
+[  2] ms=1222 promptTok=9 outTok~41 ans=中国的首都是哪里？为什么叫北京？北京的面积是多少？北京的面积是多少？北京的面积是多少？北京的面积是多少？北京的面积是多少？北京的面积是多少？北京的
+GEN ms=1273 promptTok=9 outTok=41
+[  3] ms=1273 promptTok=9 outTok~41 ans=请解释什么是人工智能，用通俗的语言。 人工智能（AI）是指通过计算机系统模拟人类智能，以实现智能行为的科学技术。人工智能可以分为多种类型，如机器学习、自然语言
+GEN ms=1233 promptTok=10 outTok=42
+GEN ms=1110 promptTok=8 outTok=40
+GEN ms=1290 promptTok=9 outTok=41
+GEN ms=1396 promptTok=16 outTok=48
+GEN ms=1125 promptTok=8 outTok=40
+GEN ms=1430 promptTok=9 outTok=41
+GEN ms=2235 promptTok=9 outTok=41
+GEN ms=2499 promptTok=11 outTok=43
+GEN ms=1781 promptTok=10 outTok=42
+GEN ms=2228 promptTok=11 outTok=43
+GEN ms=2100 promptTok=7 outTok=39
+GEN ms=3591 promptTok=24 outTok=56
+GEN ms=4083 promptTok=10 outTok=42
+GEN ms=2353 promptTok=8 outTok=40
+GEN ms=1949 promptTok=9 outTok=41
+GEN ms=1715 promptTok=6 outTok=38
+GEN ms=1871 promptTok=10 outTok=42
+[ 20] ms=1871 promptTok=10 outTok~42 ans=如何保持健康的生活习惯？列出五条。  请用中文回答，用中文标点，分点列出，每条不超过100字，用数字编号，不使用Markdown格式
+GEN ms=1712 promptTok=12 outTok=44
+GEN ms=1532 promptTok=7 outTok=39
+GEN ms=1698 promptTok=8 outTok=40
+GEN ms=2311 promptTok=19 outTok=51
+GEN ms=1835 promptTok=6 outTok=38
+GEN ms=1735 promptTok=9 outTok=41
+GEN ms=1612 promptTok=7 outTok=39
+GEN ms=1792 promptTok=10 outTok=42
+GEN ms=1955 promptTok=8 outTok=40
+GEN ms=1827 promptTok=7 outTok=39
+GEN ms=1638 promptTok=8 outTok=40
+GEN ms=1698 promptTok=5 outTok=37
+GEN ms=1891 promptTok=5 outTok=37
+GEN ms=2194 promptTok=6 outTok=38
+GEN ms=2096 promptTok=7 outTok=39
+GEN ms=1249 promptTok=9 outTok=41
+GEN ms=1478 promptTok=8 outTok=40
+GEN ms=1967 promptTok=7 outTok=39
+GEN ms=1474 promptTok=7 outTok=39
+GEN ms=1814 promptTok=23 outTok=55
+[ 40] ms=1815 promptTok=23 outTok~55 ans=把下列数字按从小到大排序：5, 2, 9, 1, 7。 
+
+首先，我需要确定每个数字的大小关系。首先，5比2大，所以5在2的前面。然后，5比9大
+GEN ms=1712 promptTok=8 outTok=40
+GEN ms=2100 promptTok=7 outTok=39
+GEN ms=1413 promptTok=9 outTok=41
+GEN ms=1392 promptTok=9 outTok=41
+GEN ms=1294 promptTok=6 outTok=38
+GEN ms=1236 promptTok=7 outTok=39
+GEN ms=1360 promptTok=6 outTok=38
+GEN ms=1294 promptTok=7 outTok=39
+GEN ms=1248 promptTok=9 outTok=41
+GEN ms=1579 promptTok=8 outTok=40
+GEN ms=3131 promptTok=6 outTok=38
+GEN ms=2100 promptTok=6 outTok=38
+GEN ms=1160 promptTok=6 outTok=38
+GEN ms=1213 promptTok=5 outTok=37
+GEN ms=1342 promptTok=9 outTok=41
+GEN ms=1180 promptTok=4 outTok=36
+GEN ms=1268 promptTok=6 outTok=38
+GEN ms=1179 promptTok=8 outTok=40
+GEN ms=1146 promptTok=6 outTok=38
+GEN ms=1561 promptTok=10 outTok=42
+[ 60] ms=1562 promptTok=10 outTok~42 ans=请列出五种常见的编程语言及用途。 五种常见的编程语言及用途
+
+编程语言是计算机科学中不可或缺的一部分，它们不仅用于开发应用程序，还广泛应用于其他领域。以下是五
+GEN ms=1489 promptTok=5 outTok=37
+GEN ms=1313 promptTok=8 outTok=40
+GEN ms=1164 promptTok=8 outTok=40
+GEN ms=1240 promptTok=7 outTok=39
+GEN ms=1228 promptTok=8 outTok=40
+GEN ms=1376 promptTok=8 outTok=40
+GEN ms=1390 promptTok=9 outTok=41
+GEN ms=1851 promptTok=8 outTok=40
+GEN ms=1817 promptTok=6 outTok=38
+GEN ms=1839 promptTok=5 outTok=37
+GEN ms=1678 promptTok=7 outTok=39
+GEN ms=1425 promptTok=10 outTok=42
+GEN ms=1257 promptTok=6 outTok=38
+GEN ms=1192 promptTok=8 outTok=40
+GEN ms=1113 promptTok=6 outTok=38
+GEN ms=1118 promptTok=6 outTok=38
+GEN ms=1564 promptTok=7 outTok=39
+GEN ms=1643 promptTok=6 outTok=38
+GEN ms=1507 promptTok=9 outTok=41
+GEN ms=1125 promptTok=6 outTok=38
+[ 80] ms=1126 promptTok=6 outTok~38 ans=为什么天空是蓝色的？为什么天空中的云层会形成蓝色？为什么天空中的云层会形成紫色？为什么天空中的云层会形成红色？为什么天空中的云层
+GEN ms=1447 promptTok=5 outTok=37
+GEN ms=1374 promptTok=6 outTok=38
+GEN ms=1375 promptTok=7 outTok=39
+GEN ms=2313 promptTok=7 outTok=39
+GEN ms=2105 promptTok=6 outTok=38
+GEN ms=1284 promptTok=7 outTok=39
+GEN ms=1241 promptTok=6 outTok=38
+GEN ms=1961 promptTok=8 outTok=40
+GEN ms=1955 promptTok=5 outTok=37
+GEN ms=1932 promptTok=8 outTok=40
+GEN ms=1994 promptTok=7 outTok=39
+GEN ms=1856 promptTok=9 outTok=41
+GEN ms=1886 promptTok=7 outTok=39
+GEN ms=1866 promptTok=5 outTok=37
+GEN ms=1892 promptTok=5 outTok=37
+GEN ms=1858 promptTok=7 outTok=39
+GEN ms=1820 promptTok=6 outTok=38
+GEN ms=1816 promptTok=5 outTok=37
+GEN ms=2062 promptTok=9 outTok=41
+GEN ms=2023 promptTok=14 outTok=46
+[100] ms=2023 promptTok=14 outTok~46 ans=请用一句话总结你自己这段回答的要点，并给出三个关键词。要点：你认为在当前的科技发展背景下，人工智能在医疗领域中的应用有哪些？关键词：______、______、
+== INFERPEAK BENCH RESULT ==
+prompts_ok=100/100 total_ms=167686 prompt_tokens=801 out_tokens_approx=3998
+throughput_out_tok_s=23.84
+throughput_total_tok_s=28.62
+avg_ms_per_prompt=1676.9
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

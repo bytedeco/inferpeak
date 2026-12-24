@@ -1,0 +1,23 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=16 n=5 ==
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors] tensors=311
+[safetensors] model.layers.22.input_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.14.self_attn.q_proj.weight dtype=BF16 shape=[2048,1024] nbytes=4194304
+[safetensors] model.layers.25.self_attn.q_proj.weight dtype=BF16 shape=[2048,1024] nbytes=4194304
+[safetensors] model.layers.9.input_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] embed getTensor skipped (dtype meta only): class [B cannot be cast to class [Ljava.lang.Object; ([B and [Ljava.lang.Object; are in module java.base of loader 'bootstrap')
+[WeightLoader] 分片 1/1 model.safetensors (1.50 GB) -> CUDA
+[WeightLoader] 分片 1 已载入设备并释放文件映射 (剩余 pin=0)
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x79ab91f8d3e0,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x79ab91f8d3e0,deallocatorAddress=0x79b4d662ace0]] cuda=true
+GEN ms=333 promptTok=6 outTok=8
+WARMUP:   请用中文回答，不要
+[  1] chunkMs=404 promptTok=6 outTok=16 ans=  用中文表达，简洁明了，口语化，不带任何
+[  2] chunkMs=404 promptTok=9 outTok=16 ans=北京的面积是多少？北京的面积是多少？北京的面积是多少？北京
+[  3] chunkMs=404 promptTok=9 outTok=16 ans= 人工智能（AI）是指通过计算机系统模拟人类智能，以实现智能
+== INFERPEAK BENCH RESULT ==
+prompts_ok=5/5 total_ms=418 prompt_tokens=42 out_tokens_approx=80
+throughput_out_tok_s=191.39
+throughput_total_tok_s=291.87
+avg_ms_per_prompt=83.6
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

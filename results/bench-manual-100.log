@@ -1,0 +1,2 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=32 n=100 ==
+[tokenizers] native vocabSize(withAdded)=151669

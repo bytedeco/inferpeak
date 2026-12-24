@@ -1,0 +1,22 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=16 n=5 ==
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors] tensors=311
+[safetensors] model.layers.26.self_attn.o_proj.weight dtype=BF16 shape=[1024,2048] nbytes=4194304
+[safetensors] model.layers.12.self_attn.q_norm.weight dtype=BF16 shape=[128] nbytes=256
+[safetensors] model.layers.17.post_attention_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.12.mlp.up_proj.weight dtype=BF16 shape=[3072,1024] nbytes=6291456
+[WeightLoader] 分片 1/1 model.safetensors (1.50 GB) -> CUDA
+[WeightLoader] 分片 1 已载入设备并释放文件映射 (剩余 pin=0)
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x7dcea5f77c60,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x7dcea5f77c60,deallocatorAddress=0x7dea1242ace0]] cuda=true
+GEN ms=385 promptTok=6 outTok=8
+WARMUP:   请用中文回答，不要
+[  1] chunkMs=650 promptTok=6 outTok=16 ans=  用中文表达，简洁明了，口语化，避免使用专业
+[  2] chunkMs=650 promptTok=9 outTok=16 ans=北京的面积是多少？北京的面积是多少？北京的面积是多少？北京
+[  3] chunkMs=650 promptTok=9 outTok=16 ans= 人工智能（AI）是指通过计算机系统模拟人类智能，以实现智能
+== INFERPEAK BENCH RESULT ==
+prompts_ok=5/5 total_ms=686 prompt_tokens=42 out_tokens_approx=80
+throughput_out_tok_s=116.62
+throughput_total_tok_s=177.84
+avg_ms_per_prompt=137.2
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

@@ -1,0 +1,33 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=16 n=5 ==
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.gc_count_getter_t
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors] tensors=311
+[safetensors] model.layers.25.post_attention_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.21.post_attention_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] model.layers.17.self_attn.q_proj.weight dtype=BF16 shape=[2048,1024] nbytes=4194304
+[safetensors] model.layers.6.input_layernorm.weight dtype=BF16 shape=[1024] nbytes=2048
+[safetensors] embed getTensor skipped (dtype meta only): class [B cannot be cast to class [Ljava.lang.Object; ([B and [Ljava.lang.Object; are in module java.base of loader 'bootstrap')
+[WeightLoader] 分片 1/1 model.safetensors (1.50 GB) -> CUDA
+[WeightLoader] 分片 1 已载入设备并释放文件映射 (剩余 pin=0)
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x77d801afe690,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x77d801afe690,deallocatorAddress=0x77d7e062e720]] cuda=true
+GEN ms=510 promptTok=6 outTok=14
+WARMUP: 你好，请简单介绍一下自己。  请用中文回答，不要
+GEN ms=869 promptTok=6 outTok=22
+[  1] ms=869 promptTok=6 outTok~22 ans=请用一句话介绍自己。  用中文表达，简洁明了，口语化，不要太正式。
+GEN ms=698 promptTok=9 outTok=25
+[  2] ms=698 promptTok=9 outTok~25 ans=中国的首都是哪里？为什么叫北京？北京的面积是多少？北京的面积是多少？北京的面积是多少？北京
+GEN ms=521 promptTok=9 outTok=25
+[  3] ms=521 promptTok=9 outTok~25 ans=请解释什么是人工智能，用通俗的语言。 人工智能（AI）是指通过计算机系统模拟人类智能，以实现智能
+GEN ms=537 promptTok=10 outTok=26
+GEN ms=433 promptTok=8 outTok=24
+== INFERPEAK BENCH RESULT ==
+prompts_ok=5/5 total_ms=3084 prompt_tokens=42 out_tokens_approx=122
+throughput_out_tok_s=39.56
+throughput_total_tok_s=53.18
+avg_ms_per_prompt=616.8
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

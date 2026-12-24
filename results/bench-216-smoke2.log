@@ -1,0 +1,34 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=16 n=5 ==
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors] tensors=311
+[safetensors] model.layers.20.self_attn.k_norm.weight dtype=BF16 shape=[128] nbytes=256
+[safetensors] model.layers.11.self_attn.k_proj.weight dtype=BF16 shape=[1024,1024] nbytes=2097152
+[safetensors] model.layers.5.self_attn.o_proj.weight dtype=BF16 shape=[1024,2048] nbytes=4194304
+[safetensors] model.layers.16.mlp.down_proj.weight dtype=BF16 shape=[1024,3072] nbytes=6291456
+[WeightLoader] shard 1/1 model.safetensors (1.50 GB) -> CUDA
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x745761b38e90,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x745761b38e90,deallocatorAddress=0x7462a242e720]] cuda=true
+GEN ms=306 promptTok=6 outTok=8
+WARMUP:   请用中文回答，不要
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0
+Exception in thread "main" java.lang.RuntimeException: a Tensor with 5 elements cannot be converted to Scalar
+Exception raised from item at /home/muller/下载/javacpp-mini-pytorch2/pytorch/cppbuild/linux-x86_64/pytorch/aten/src/ATen/native/Scalar.cpp:17 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0xa6 (0x74588b775a86 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libc10.so)
+frame #1: c10::detail::torchCheckFail(char const*, char const*, unsigned int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0xc9 (0x74588b6e442f in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libc10.so)
+frame #2: at::native::item(at::Tensor const&) + 0x578 (0x745769c92df8 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #3: <unknown function> + 0x398f2e2 (0x74576b18f2e2 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #4: at::_ops::item::call(at::Tensor const&) + 0x14f (0x74576a66df8f in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #5: long at::Tensor::item<long>() const + 0x22 (0x74576b8eb072 in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libtorch_cpu.so)
+frame #6: Java_org_bytedeco_pytorch_Tensor_item_1long + 0x4c (0x7462a255a39c in /home/muller/.javacpp/cache/pytorch-2.16.0-1.5.14-linux-x86_64-gpu.jar/org/bytedeco/pytorch/linux-x86_64-gpu/libjnitorch.so)
+frame #7: [0x74a341fdeac5]
+
+	at org.bytedeco.pytorch.Tensor.item_long(Native Method)
+	at org.bytedeco.inferpeak.QwenPipeline.argmaxBatch(QwenPipeline.scala:127)
+	at org.bytedeco.inferpeak.QwenPipeline.generateBatch(QwenPipeline.scala:353)
+	at org.bytedeco.inferpeak.app.Main$package$.main$$anonfun$1(Main.scala:251)
+	at scala.runtime.function.JProcedure1.apply(JProcedure1.java:15)
+	at scala.runtime.function.JProcedure1.apply(JProcedure1.java:10)
+	at scala.collection.IterableOnceOps.foreach(IterableOnce.scala:632)
+	at scala.collection.IterableOnceOps.foreach$(IterableOnce.scala:336)
+	at scala.collection.AbstractIterator.foreach(Iterator.scala:1325)
+	at org.bytedeco.inferpeak.app.Main$package$.main(Main.scala:249)
+	at org.bytedeco.inferpeak.app.main.main(Main.scala:230)
