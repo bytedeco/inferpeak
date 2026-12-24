@@ -1,10 +1,14 @@
 package org.bytedeco.inferpeak
-import scala.math.{max, min, abs}
-import java.nio.file.{Files,Path}
+import scala.math.{max, min}
+import java.nio.file.{Files, Path}
 import scala.collection.mutable.ArrayBuffer
+import org.bytedeco.pytorch.Tensor
+import org.bytedeco.pytorch.global.torch
 
+/** Replica of inferrax linear/swiglu.rs + prefill.rs, Tensor-first:
+  * fused SwiGLU MLP, outer-slabbed prefill, delta-log accounting. */
 object Linear:
-  def allFinite(v:Array[Float]):Boolean=v.forall(x=>java.lang.Float.isFinite(x))
+  def allFinite(v:Tensor):Boolean=Tensors.isFiniteAll(v)
   def memoryStatsJson:String =
     var rss=0L; var peak=0L
     try { val f=Files.readString(Path.of("/proc/self/statm")).trim.split("\\s+"); if f.length>=2 then rss=f(1).toLong*4096 } catch { case _:Exception => }
@@ -17,16 +21,19 @@ object Linear:
     if !(span>=1&&span<=16) then throw new IllegalArgumentException("invalid Delta verification span")
     span*(3*nk*dk+heads*(2*dv+1))*4
   def deltaRecordFits(budget:Long,used:Long,nk:Long,dk:Long,heads:Long,dv:Long,span:Long):Int = if deltaLogBytes(nk,dk,heads,dv,span)>budget-used then 0 else 1
-  def swigluCpu(gate:Array[Float],width:Int,hidden:Int,up:Array[Float],down:Array[Float],outRows:Int,x:Array[Float]):Array[Float] =
+  /** Fused SwiGLU: gate/up projections + silu*up + down projection, all Tensor. */
+  def swigluCpu(gate:Tensor,width:Int,hidden:Int,up:Tensor,down:Tensor,outRows:Int,x:Tensor):Tensor =
     if width<=0||hidden<=0||outRows<=0||hidden>4194304||outRows>4194304 then throw new IllegalArgumentException("invalid SwiGLU dimensions")
-    if gate.length!=width*hidden||up.length!=width*hidden||down.length!=hidden*outRows then throw new IllegalArgumentException("invalid SwiGLU dimensions")
-    if x.length!=width then throw new IllegalArgumentException("invalid SwiGLU input")
-    Codecs.checkFinite(x); Codecs.checkFinite(gate); Codecs.checkFinite(up); Codecs.checkFinite(down)
-    val hid=new Array[Float](hidden)
-    var i=0; while i<hidden do { var g=0f; var u=0f; var j=0; while j<width do { g+=gate(i*width+j)*x(j); u+=up(i*width+j)*x(j); j+=1 }; hid(i)=(g*Codecs.sigmoid(g))*u; i+=1 }
-    val res=new Array[Float](outRows); i=0; while i<outRows do { var s=0f; var j=0; while j<hidden do { s+=down(i*hidden+j)*hid(j); j+=1 }; res(i)=s; i+=1 }
-    res
-  def prefillOuterSlabs(total:Long):Array[Long] = { val v=ArrayBuffer.empty[Long]; var rem=total; while rem>0 do { val p=min(rem,24576L); v+=p; rem-=p }; v.toArray }
+    if gate.numel()!=width.toLong*hidden||up.numel()!=width.toLong*hidden||down.numel()!=hidden.toLong*outRows then throw new IllegalArgumentException("invalid SwiGLU dimensions")
+    if x.numel()!=width then throw new IllegalArgumentException("invalid SwiGLU input")
+    val xv=x.reshape(-1L)
+    val gw=gate.reshape(hidden.toLong,width.toLong); val uw=up.reshape(hidden.toLong,width.toLong); val dw=down.reshape(outRows.toLong,hidden.toLong)
+    val g=gw.mv(xv); gw.close()
+    val u=uw.mv(xv); uw.close(); xv.close()
+    val sg=torch.silu(g); g.close()
+    val h=sg.mul(u); sg.close(); u.close()
+    val y=dw.mv(h); dw.close(); h.close(); Codecs.checkFinite(y); y
+  def prefillOuterSlabs(total:Long):Array[Long] = HardwareFit.chunkedPrefill(total.toInt, prefillOuterMax)
   def prefillCaptureWindow(tokenCount:Long,capK:Long):Long=if capK>0 then min(tokenCount,2048L) else 0L
   def prefillCaptureSlot(capIds:Array[Int],layer:Int):Int={ var i=0; while i<capIds.length do { if capIds(i)+1==layer then return i; i+=1 }; -1 }
   def prefillGroupPlan(width:Int,hidden:Int,flags:Int,cacheBudget:Long,unique:Long,experts:Long):Array[Long] =

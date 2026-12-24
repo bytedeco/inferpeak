@@ -32,6 +32,7 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
   var model: Qwen3ForCausalLM = null
   var device: Device = new Device(torch.kCPU())
   var cudaAvailable: Boolean = false
+  var fastLoadCount: Int = 0
 
   def open(): Unit =
     cudaAvailable =
@@ -48,25 +49,26 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     inspectCheckpoint()
     model = new Qwen3ForCausalLM(cfg)
     val skip: Set[String] = new HashSet[String](); skip.add("lm_head.weight")
-    val rep = WeightLoader.loadAndBind(model, dir, WeightMap.identity(), WeightLoader.BindMode.ZERO_COPY, true, false, skip, device)
-    println(s"[pytorch] WEIGHTLOAD $rep device=$device cuda=$cudaAvailable")
+    val fastTensors = Tensors.loadSafetensorsFast(dir, device)
+    fastLoadCount = fastTensors.size()
+    val rep =
+      try WeightLoader.bind(model, fastTensors, WeightMap.identity(), WeightLoader.BindMode.ZERO_COPY, false, skip)
+      catch case _: Throwable => WeightLoader.loadAndBind(model, dir, WeightMap.identity(), WeightLoader.BindMode.ZERO_COPY, true, false, skip, device)
+    println(s"[pytorch] WEIGHTLOAD $rep device=$device cuda=$cudaAvailable fastTensors=$fastLoadCount")
     try model.retieWordEmbeddings() catch case _: Throwable => ()
     model.eval()
 
   def inspectCheckpoint(): Unit =
-    val st = dir.resolve("model.safetensors")
-    if java.nio.file.Files.exists(st) then
-      val so = SafeTensors.safeOpen(st)
-      try
-        val keys = so.keys()
-        println(s"[safetensors] tensors=${keys.size()}")
-        var shown = 0
-        val it = keys.iterator()
-        while it.hasNext && shown < 4 do
-          val k = it.next(); val m = so.getTensorMeta(k)
-          println(s"[safetensors] $k dtype=${m.dtype} shape=${m.shape.mkString("[", ",", "]")} nbytes=${m.nbytes()}")
-          shown += 1
-      finally so.close()
+    try
+      val ents = Tensors.fastEntries(dir)
+      println(s"[safetensors-fast] tensors=${ents.size}")
+      for (k,dt,sh,_s,_e) <- ents.take(4) do println(s"[safetensors-fast] $k dtype=$dt shape=${sh.mkString("[", ",", "]")}")
+    catch
+      case _: Throwable =>
+        val st = dir.resolve("model.safetensors")
+        if java.nio.file.Files.exists(st) then
+          val so = SafeTensors.safeOpen(st)
+          try println(s"[safetensors] tensors=${so.keys().size()}") finally so.close()
 
   def encode(s: String): Array[Int] =
     if nativeTok != null then

@@ -74,3 +74,8 @@ sch.statsJson                                // 前缀缓存 hits/misses 等
 ## 6. HfHub
 
 `HfHub.ensureLocal(repoId, localDir)`：本地已有 `config.json` 直接返回，否则经 hf-hub 原生库下载快照。
+
+
+## Tensor-first + Accel（2026-12-25）
+
+默认数据类型为 `org.bytedeco.pytorch.Tensor`。入口：`Tensors.loadSafetensorsFast`（FastSafeLoader, copyOut=false）、`Tensors.tensorOfFloats/Longs/Bytes`（仅边界）、`Tensors.toFloatArray/toLongArray/toByteArray`（仅边界回收）。加速模块见 `Accel.scala`：`FusedOps.rmsNorm/swigluMLP/qkNormRope/greedyNext`、`PagedKvCache`、`PrefixCache`、`ExpertTierPlanner`、`HardwareFit.plan/chunkedPrefill`；量化分发见 `QuantMatrix.dispatchPlan(batch)`（batch=1 → GEMV, prefill → GEMM）。

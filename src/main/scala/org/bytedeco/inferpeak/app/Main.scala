@@ -117,23 +117,27 @@ object Parity:
       val w = samples.zipWithIndex.map((v, i) => v * (1f + i * 0.01f))
       val cols64 = java.lang.Math.max(cols, fmt.colsAlignment)
       val ww = Array.tabulate(cols64)(i => w(i % w.length))
-      val m = QuantMatrix.fromF32(fmt, 1, cols64, ww)
-      val dq = m.dequantize()
-      val sq = m.sqnr(ww)
-      val x = Array.fill(cols64)(0.1f)
-      val y = m.matmul(x)
-      println(f"$fmt%-10s sqnr=$sq%7.2f dB out0=${y(0)}%.4f bytes=${m.bytesLen}")
-      assert(dq.length == cols64)
-      assert(fmt != QuantFormat.BF16 || java.lang.Math.abs(dq(3) - ww(3)) < 0.05f)
+      val wT = Tensors.tensorOfFloats(ww)
+      val m = QuantMatrix.fromF32(fmt, 1, cols64, wT)
+      val dq = m.dequantize(); val dqA = Tensors.toFloatArray(dq); dq.close()
+      val sq = m.sqnr(wT)
+      val x = Tensors.tensorOfFloats(Array.fill(cols64)(0.1f))
+      val y = m.matmul(x); val yA = Tensors.toFloatArray(y)
+      val plan = m.dispatchPlan(1)
+      println(f"$fmt%-10s sqnr=$sq%7.2f dB out0=${yA(0)}%.4f bytes=${m.bytesLen} kernel=${plan.kernel.label}")
+      assert(dqA.length == cols64)
+      assert(fmt != QuantFormat.BF16 || java.lang.Math.abs(dqA(3) - ww(3)) < 0.05f)
+      wT.close(); x.close(); y.close()
     // greedy / softmax / silu
-    assert(Codecs.greedyToken(Array(0.1f, 2.0f, 1.0f)) == 1)
-    assert(java.lang.Math.abs(Codecs.softmax(Array(0f, 0f)).sum - 1f) < 1e-5)
-    println(s"silu=${Codecs.siluVec(Array(1f)) (0)}")
+    { val t = Tensors.tensorOfFloats(Array(0.1f, 2.0f, 1.0f)); try assert(Codecs.greedyToken(t) == 1) finally t.close() }
+    { val t = Tensors.tensorOfFloats(Array(0f, 0f)); val sm = Codecs.softmax(t); try { val sum = sm.sum(); try assert(math.abs(Tensors.scalarFloat(sum) - 1f) < 1e-5) finally sum.close() } finally { t.close(); sm.close() } }
+    { val t = Tensors.tensorOfFloats(Array(1f)); val v = Codecs.siluVec(t); try println(s"silu=${Tensors.toFloatArray(v)(0)}") finally { t.close(); v.close() } }
     // MoE fixture reference smoke (small)
-    val router = Array.fill(8 * 32)(0.01f); val packed = Array.fill(8 * 3 * 32 * 32 / 2)(8.toByte)
-    val scales = Array.fill(8 * 3 * (32 * 32 / 32))(0.001f); val input = Array.fill(32)(0.5f)
-    val moeOut = Codecs.moeReference(32, 32, 8, 2, router, packed, scales, input)
-    println(s"moe out0=${moeOut(0)}")
+    val packed = Array.fill(8 * 3 * 32 * 32 / 2)(8.toByte)
+    val routerT = Tensors.tensorOfFloats(Array.fill(8 * 32)(0.01f)); val scalesT = Tensors.tensorOfFloats(Array.fill(8 * 3 * (32 * 32 / 32))(0.001f)); val inputT = Tensors.tensorOfFloats(Array.fill(32)(0.5f))
+    val moeOut = Codecs.moeReference(32, 32, 8, 2, routerT, packed, scalesT, inputT)
+    println(s"moe out0=${Tensors.toFloatArray(moeOut)(0)}")
+    routerT.close(); scalesT.close(); inputT.close(); moeOut.close()
     // scheduler continuous batching
     val sch = Scheduler.create(151936, List(151645), 4096, 4, 64, 8)
     sch.submit("a", Array(1, 2, 3), 4); sch.submit("b", Array(1, 2, 4), 4)
@@ -150,15 +154,14 @@ object Parity:
     val hist = Array(100, 101, 99, 100, 102, 99, 100, 104) // 10,99,12,99,14 -> next 16...
     println(s"lookahead=${Codecs.lookaheadPropose(hist, Array.emptyIntArray, 4, 151936, digits).mkString(",")}")
     // mistral / experts / dflash2
-    println(s"rms=${Mistral5.rmsNorm(Array(1f, 2f, 3f, 4f), Array(1f, 1f, 1f, 1f), 1e-6f).mkString(",")}")
-    println(s"route=${Mistral5.route(Array(0f, 2f, 1f), Array(0f, 0f, 0f), 2, 1f).mkString(",")}")
+    { val x=Tensors.tensorOfFloats(Array(1f,2f,3f,4f)); val w=Tensors.tensorOfFloats(Array(1f,1f,1f,1f)); val r=Mistral5.rmsNorm(x,w,1e-6f); try println(s"rms=${Tensors.toFloatArray(r).mkString(",")}") finally {x.close();w.close();r.close()} }
+    { val lg=Tensors.tensorOfFloats(Array(0f,2f,1f)); val bs=Tensors.tensorOfFloats(Array(0f,0f,0f)); val rt=Mistral5.route(lg,bs,2,1f); try println(s"route=${rt.mkString(",")}") finally {lg.close();bs.close()} }
     val slru = new Slru(1000); slru.insert(1, 100); slru.insert(2, 200); slru.touch(1); slru.touch(1)
     println(s"slru=${slru.statsJson} contains1=${slru.contains(1)}")
     val dm = new DepthModel(4); dm.observeVerify(4, 3, 8f)
-    println(s"dflash topk=${Dflash2.cpuTopk(Array(0.1f, 2f, 1f), 2).mkString(",")} depth=${dm.chooseDepth(Array(0.9f, 0.8f, 0.7f), 1, 1f, 2f)} state0=${dm.state(0)}")
+    { val lg=Tensors.tensorOfFloats(Array(0.1f,2f,1f)); val tk=Dflash2.cpuTopk(lg,2); val pr=Tensors.tensorOfFloats(Array(0.9f,0.8f,0.7f)); val st=dm.state; try println(s"dflash topk=${tk.mkString(",")} depth=${dm.chooseDepth(pr,1,1f,2f)} state0=${Tensors.toFloatArray(st)(0)}") finally {lg.close();pr.close();st.close()} }
     // linear swiglu smoke
-    val sw = Linear.swigluCpu(Array.tabulate(64 * 32)(i => 0.01f), 32, 64, Array.tabulate(64 * 32)(i => 0.01f), Array.tabulate(32 * 64)(i => 0.01f), 32, Array.fill(32)(0.5f))
-    println(s"swiglu out0=${sw(0)} slabs=${Linear.prefillOuterSlabs(50000).mkString(",")}")
+    { val g=Tensors.tensorOfFloats(Array.tabulate(64*32)(_=>0.01f)); val u=Tensors.tensorOfFloats(Array.tabulate(64*32)(_=>0.01f)); val d=Tensors.tensorOfFloats(Array.tabulate(32*64)(_=>0.01f)); val x=Tensors.tensorOfFloats(Array.fill(32)(0.5f)); val sw=Linear.swigluCpu(g,32,64,u,d,32,x); try println(s"swiglu out0=${Tensors.toFloatArray(sw)(0)} slabs=${Linear.prefillOuterSlabs(50000).mkString(",")}") finally {g.close();u.close();d.close();x.close();sw.close()} }
 
     // ==== full replica coverage: vision / ui / qwen / qwen4 / qwen35 / prism / fixture / surgecore / quant / server / generation / decoder / linear-attention ====
     assert(Vision.fnv1a64("inferpeak".getBytes(java.nio.charset.StandardCharsets.UTF_8)) != 0L)
@@ -171,37 +174,39 @@ object Parity:
     println(s"ui visible=${Ui.visibleLen("\u001b[31mhi\u001b[0m")} trunc=${Ui.truncateAnsi("hello world", 8)} bytes=${Ui.fmtBytes(1536)} num=${Ui.fmtNum(1234567)} clock=${Ui.clockHms(3661)} tokS=${Ui.computeTokS(11, 2000.0, 500.0, true)} spark=${Ui.sparklineLevels(Array(0.0, 5.0, 10.0), 3).mkString(",")}")
     assert(Ui.visibleLen("\u001b[31mhi\u001b[0m") == 2)
     assert(math.abs(Ui.computeTokS(11, 2000.0, 500.0, true) - (10.0 / 1.5)) < 1e-9)
-    println(s"qwen rms=${Qwen.rmsNorm(Array(1f, 2f), Array(1f, 1f), 1e-6f, 0f).mkString(",")} conv=${Qwen.convolve(Array(1f, 1f), Array(1f, 0f, 0f, 1f), 2, Array(0f, 0f)).x.mkString(",")}")
-    val split = Qwen.splitNext(Array.tabulate(2 * (1 * 2 + 2 * 2))(i => i.toFloat), Array(10f, 11f, 20f, 21f), 1, 2, 2, 2)
-    println(s"qwen split qkv=${split.qkv.mkString(",")} z=${split.z.mkString(",")} b=${split.b.mkString(",")} a=${split.a.mkString(",")}")
+    { val x=Tensors.tensorOfFloats(Array(1f,2f)); val w=Tensors.tensorOfFloats(Array(1f,1f)); val r=Qwen.rmsNorm(x,w,1e-6f,0f); val cv=Qwen.convolve(x,Tensors.tensorOfFloats(Array(1f,0f,0f,1f)),2,Tensors.tensorOfFloats(Array(0f,0f))); try println(s"qwen rms=${Tensors.toFloatArray(r).mkString(",")} conv=${Tensors.toFloatArray(cv.x).mkString(",")}") finally {x.close();w.close();r.close();cv.x.close();cv.history.close()} }
+    val split = Qwen.splitNext(Tensors.tensorOfFloats(Array.tabulate(2*(1*2+2*2))(i=>i.toFloat)), Tensors.tensorOfFloats(Array(10f,11f,20f,21f)), 1, 2, 2, 2)
+    println(s"qwen split qkv=${Tensors.toFloatArray(split.qkv).mkString(",")} z=${Tensors.toFloatArray(split.z).mkString(",")} b=${Tensors.toFloatArray(split.b).mkString(",")} a=${Tensors.toFloatArray(split.a).mkString(",")}")
+    split.qkv.close(); split.z.close(); split.b.close(); split.a.close()
     assert(Qwen.isLinear(false, "", 0, 4) && !Qwen.isLinear(false, "", 3, 4))
-    val sc = new ShortConv(Prism.signedHadamard(Array(1f, 1f, 1f, 1f), Array(1f, 1f, 1f, 1f), 4, false).clone(), 2, 1)
-    // proper ShortConv: weights kernel=2 channels=2
-    val sc2 = new ShortConv(Qwen4.shortconvPlanes(Array(1f, 2f, 3f, 4f), 2, 2), 2, 1)
-    println(s"qwen4 shortconv=${sc2.push(Array(1f, 1f)).mkString(",")}")
+    { val x4=Tensors.tensorOfFloats(Array(1f,1f,1f,1f)); val sg=Tensors.tensorOfFloats(Array(1f,1f,1f,1f)); val hd=Prism.signedHadamard(x4,sg,4,false); val sc=new ShortConv(hd.clone(),2,1); val o1=sc.push(Tensors.tensorOfFloats(Array(1f,1f))); println(s"sc1=${Tensors.toFloatArray(o1).mkString(",")}"); o1.close(); sc.close(); hd.close(); x4.close(); sg.close() }
+    { val wP=Qwen4.shortconvPlanes(Tensors.tensorOfFloats(Array(1f,2f,3f,4f)),2,2); val sc2=new ShortConv(wP,2,1); val inp=Tensors.tensorOfFloats(Array(1f,1f)); val out=sc2.push(inp); try println(s"qwen4 shortconv=${Tensors.toFloatArray(out).mkString(",")}") finally {inp.close();out.close();sc2.close()} }
     val ng = NGrams.create(1000, 999, 1, Array(31L, 17L, 13L), Array(100L, 100L), Array(0L, 100L))
-    println(s"qwen4 ngrams=${ng.rows(42).mkString(",")} prev=${ng.previous.mkString(",")}")
-    val (ngRows2, ngPrev2) = NGrams.rowsFor(7, 1000, 999, 1, Array(31L, 17L, 13L), Array(100L, 100L), Array(0L, 100L), Array(999, 999))
-    println(s"qwen4 ngramsFor=${ngRows2.mkString(",")} prev=${ngPrev2.mkString(",")}")
+    { val rws=ng.rows(42); try println(s"qwen4 ngrams=${Tensors.toLongArray(rws).mkString(",")} prev=${Tensors.toLongArray(ng.previous).mkString(",")}") finally rws.close() }
+    val (ngRows2, ngPrev2) = NGrams.rowsFor(7, 1000, 999, 1, Array(31L, 17L, 13L), Array(100L, 100L), Array(0L, 100L), Tensors.tensorOfLongs(Array(999L,999L)))
+    println(s"qwen4 ngramsFor=${Tensors.toLongArray(ngRows2).mkString(",")} prev=${Tensors.toLongArray(ngPrev2).mkString(",")}")
+    ngRows2.close(); ngPrev2.close(); ng.previous.close()
     assert(Qwen35.normOffset(Array(Array(2, 1, 8))) == 1f)
     assert(Qwen35.normOffset(Array(Array(2, 8, 1))) == 0f)
-    val hadIn = Array(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f)
-    val hadSigns = Array.fill(8)(1f)
-    val hadFwd = Prism.signedHadamard(hadIn, hadSigns, 4, false)
-    val hadBack = Prism.signedHadamard(hadFwd, hadSigns, 4, true)
-    println(s"prism hadamard back=${hadBack.mkString(",")}")
-    assert(math.abs(hadBack(0) - 1f) < 1e-5f && math.abs(hadBack(7) - 8f) < 1e-5f)
-    val (fxW, fxIn) = Fixture.fixture(MoeShape(16, 16, 4, 2))
-    val fxRef = Fixture.reference(MoeShape(16, 16, 4, 2), fxW, fxIn)
-    val fxErr = Fixture.maxError(Fixture.reference(MoeShape(16, 16, 4, 2), fxW, fxIn), fxRef)
-    println(s"fixture shape=${fxW.packed.length}/${fxW.scales.length} out0=${fxRef(0)} maxErr=$fxErr")
+    val hadInT = Tensors.tensorOfFloats(Array(1f,2f,3f,4f,5f,6f,7f,8f))
+    val hadSignsT = Tensors.tensorOfFloats(Array.fill(8)(1f))
+    val hadFwd = Prism.signedHadamard(hadInT, hadSignsT, 4, false)
+    val hadBack = Prism.signedHadamard(hadFwd, hadSignsT, 4, true)
+    val hadBackA = Tensors.toFloatArray(hadBack)
+    println(s"prism hadamard back=${hadBackA.mkString(",")}")
+    assert(math.abs(hadBackA(0) - 1f) < 1e-5f && math.abs(hadBackA(7) - 8f) < 1e-5f)
+    hadInT.close(); hadSignsT.close(); hadFwd.close(); hadBack.close()
+    val (fxW, fxIn) = Fixture.fixture(MoeShape(32, 32, 4, 2))
+    val fxRef = Fixture.reference(MoeShape(32, 32, 4, 2), fxW, fxIn)
+    val fxErr = Fixture.maxError(Fixture.reference(MoeShape(32, 32, 4, 2), fxW, fxIn), fxRef)
+    println(s"fixture shape=${fxW.packed.length}/${fxW.scales.numel()} out0=${Tensors.toFloatArray(fxRef)(0)} maxErr=$fxErr")
     assert(fxErr < 1e-6f)
     val vbytes = Surgecore.putVarint(-123456789L)
     assert(Surgecore.nextI64(vbytes, 0).value == -123456789L && Surgecore.nextI64(vbytes, 0).nextPos == vbytes.length)
     println(s"surgecore cdiv=${Surgecore.cdiv(10, 3)} pages=${Surgecore.pagesPerShard(64, 4)} chain=${Surgecore.chain(Array(1, 2, 3, 4), 2, 0L, 0L).length} ver=${Surgecore.recordVersion}/${Surgecore.recordMinVersion}")
     val lay = LinearAttention.layoutChecked(64, 2, 1, 2L * 64 * 2, 0, 0, 0, 0)
     println(s"linear layout stride=${lay.weightStride} param=${lay.paramStride}")
-    LinearAttention.stateValidate(LinearAttention.AttnShape(4, 1, 8, 8, 0, 1, 8, 0, 1e-6f, 10000f), LinearAttention.QsaShape(0, 0, 0, 0), new Array[Float](16))
+    { val wt=Tensors.zeros(Array(16L), org.bytedeco.pytorch.global.torch.ScalarType.Float, null); try LinearAttention.stateValidate(LinearAttention.AttnShape(4, 1, 8, 8, 0, 1, 8, 0, 1e-6f, 10000f), LinearAttention.QsaShape(0, 0, 0, 0), wt) finally wt.close() }
     println("linearAttention stateValidate ok")
     assert(ActQuantMode.parse("int8") == ActQuantMode.Int8 && ActQuantMode.parse("fp8").label == "fp8" && ActQuantMode.Auto.label == "auto")
     assert(QuantDispatch.fromOrd(0) == QuantDispatch.Auto)
@@ -210,21 +215,27 @@ object Parity:
     assert(Generation.positive("n", "42", 100) == 42 && Generation.isHelpFlag("--help"))
     Generation.requestInterrupt(); assert(Generation.interruptRequested); Generation.clearInterrupt(); assert(!Generation.interruptRequested)
     assert(Decoder.verifyPrefixLen(Array(1, 2, 3), Array(1, 9)) == 1)
-    assert(Decoder.greedyToken(Array(0f, 5f, 5f)) == 1)
+    { val t=Tensors.tensorOfFloats(Array(0f,5f,5f)); try assert(Decoder.greedyToken(t)==1) finally t.close() }
     // real checkpoint via pure-Scala Checkpoint when model dir present
     val modelDir = Path.of("/home/muller/models/Qwen3-0.6B")
     if java.nio.file.Files.exists(modelDir.resolve("config.json")) then
       val ck = Checkpoint.open(modelDir)
       println(s"[checkpoint] ${ck.summary} hasEmbed=${ck.has("model.embed_tokens.weight")}")
       val (er, ec) = ck.matrixDims("model.embed_tokens", -1)
-      val embedRow = ck.row("model.embed_tokens", 0)
-      println(s"[checkpoint] embed dims=${er}x${ec} row0len=${embedRow.length} row0=${embedRow.take(3).mkString(",")}")
-      assert(embedRow.length == ec && er > 0)
-      val lp = ck.linear("model.layers.0.self_attn.q_proj", Array.fill(1024)(0.01f))
-      println(s"[checkpoint] layer0 q_proj outlen=${lp.length} out0=${lp(0)}")
-      assert(lp.length == 2048)
+      val embedRow = ck.row("model.embed_tokens", 0); val embedA = Tensors.toFloatArray(embedRow)
+      println(s"[checkpoint] embed dims=${er}x${ec} row0len=${embedA.length} row0=${embedA.take(3).mkString(",")}")
+      assert(embedA.length == ec && er > 0)
+      embedRow.close()
+      val xin = Tensors.tensorOfFloats(Array.fill(1024)(0.01f)); val lp = ck.linear("model.layers.0.self_attn.q_proj", xin); val lpA = Tensors.toFloatArray(lp)
+      println(s"[checkpoint] layer0 q_proj outlen=${lpA.length} out0=${lpA(0)}")
+      assert(lpA.length == 2048)
+      xin.close(); lp.close()
       ck.close()
 
+    // accel essence modules (inferrax/llama.cpp/llmfit/strata/Splash)
+    println(f"hardwareFit=${HardwareFit.plan(600000000L,28,8,128,8L<<30,4096,20)} chunked=${HardwareFit.chunkedPrefill(50000,4096).mkString(",")}")
+    { val pc=new PrefixCache(64,16); val pk=new PagedKvCache(16,64); val eb=pk.allocate("a",32); pc.insert(Array.tabulate(32)(identity),eb); println(s"prefix lookup=${pc.lookup(Array.tabulate(32)(identity))} paged=${pk.statsJson} prefixStats=${pc.statsJson}"); val ep=new ExpertTierPlanner(1L<<30); println(s"expertTier=${ep.touch("e0",1024)} ${ep.statsJson}"); pk.freeSeq("a") }
+    println(f"fusedRms=${ { val x=Tensors.tensorOfFloats(Array(1f,2f,3f,4f)); val w=Tensors.tensorOfFloats(Array(1f,1f,1f,1f)); val r=FusedOps.rmsNorm(x,w,1e-6); try Tensors.toFloatArray(r).mkString(",") finally {x.close();w.close();r.close()} } }")
     println("ALL_INFERPEAK_PARITY_PASS")
 
 @main def main(args: String*): Unit =

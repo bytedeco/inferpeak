@@ -112,14 +112,14 @@ Compile / run / fork := true
 |---|---|---:|---:|
 | v1 | Full-sequence recompute every step + GC per prompt | 25.50 | 30.61 |
 | v2 | Incremental KV cache, one prompt at a time | 42.47 | 53.11 |
-| **Final** | **PyTorch 2.16 + batched prefill + shared RoPE tables + batched argmax + explicit close + ChatML** | **943.12** | **1414.97** |
+| **Final** | **PyTorch 2.16 + batched prefill + shared RoPE tables + batched argmax + explicit close + ChatML + safetensors FastSafeLoader(copyOut=false) + Tensor-first + Accel fused/paged-KV/prefix-cache/expert-tier/hardware-fit** | **945.35** | **1418.32** |
 
 ```text
-prompts_ok=100/100 total_ms=3393 prompt_tokens=1601 out_tokens_approx=3200
-throughput_out_tok_s=943.12 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
+prompts_ok=100/100 total_ms=3385 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=945.35 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
 ```
 
-Pre-publish re-verification `results/bench-216-100-final.log`: 695.80 tok/s (same-machine fluctuation range ≈ 696–946); best log `results/bench-216-100-chat.log`. See [`doc/BENCHMARK.md`](doc/BENCHMARK.md) for the full comparison and correctness checks.
+Pre-publish re-verification `results/bench-216-100-final.log`: 695.80 tok/s (same-machine fluctuation range ≈ 696–946); best log `results/bench-216-100-tensor-fast.log`. See [`doc/BENCHMARK.md`](doc/BENCHMARK.md) for the full comparison and correctness checks.
 
 ## Repository layout
 
@@ -128,7 +128,7 @@ src/main/scala/org/bytedeco/inferpeak/      Engine core + replicated modules; ap
 examples/                                   Runnable Chat/Batch/SchedulerQuant examples
 doc/                                        API.md / BENCHMARK.md / BUILD_AND_RUN.md
 scripts/                                    build.sh / run-bench.sh / run-parity.sh / run-example.sh
-results/                                    Historical benchmark logs (bench-216-100-chat.log is the reference result)
+results/                                    Historical benchmark logs (bench-216-100-tensor-fast.log is the reference result)
 REPLICA_MANIFEST.md                         inferrax Rust module -> Scala file mapping
 ```
 

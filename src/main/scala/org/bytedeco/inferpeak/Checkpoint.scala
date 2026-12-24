@@ -5,6 +5,8 @@ import java.nio.file.{Files, Path}
 import java.util.{ArrayDeque, HashMap}
 import scala.collection.mutable.ArrayBuffer
 import org.json.{JSONArray, JSONObject}
+import org.bytedeco.pytorch.Tensor
+import org.bytedeco.pytorch.global.torch
 
 /** Pure-Scala replica of Rust `checkpoint.rs`: parses safetensors shards
   * (header JSON + raw offsets), dense F16/BF16/F32 rows, affine U32 packed
@@ -16,7 +18,8 @@ final class Checkpoint private (
     private val entries: ArrayBuffer[Checkpoint.Entry],
     private val index: HashMap[String, Int],
     private val names: ArrayBuffer[String],
-    val eosIdsList: List[Int]
+    val eosIdsList: List[Int],
+    private val fastTensors: java.util.Map[String, Tensor] = null
 ):
   private def entry(name: String): Checkpoint.Entry =
     val iObj: java.lang.Integer = index.get(name)
@@ -74,7 +77,7 @@ final class Checkpoint private (
     else if defo.has(key) && !defo.isNull(key) then defo.getString(key) else null
 
   private final class MatrixView:
-    var rows = 0; var width = 0; var count = 1; var dtype = ""
+    var rows = 0; var width = 0; var count = 1; var dtype = ""; var tname = ""
     var dataLoc: Checkpoint.Loc = null
     var bits = 0; var group = 0; var affineDtype = ""
     var scalesLoc: Checkpoint.Loc = null; var biasesLoc: Checkpoint.Loc = null
@@ -88,7 +91,7 @@ final class Checkpoint private (
       { count = t.shape(0).toInt; index = expert; rows = t.shape(1); cols = t.shape(2) }
     else throw new IllegalArgumentException(s"$base: invalid shape ${t.shape.mkString("[", ",", "]")} for expert $expert")
     if rows <= 0 || cols <= 0 || cols > 1048576 then throw new IllegalArgumentException(s"invalid matrix size for $base")
-    val m = new MatrixView(); m.rows = rows.toInt; m.width = cols.toInt; m.dtype = t.dtype
+    val m = new MatrixView(); m.rows = rows.toInt; m.width = cols.toInt; m.dtype = t.dtype; m.tname = base + ".weight"
     val len = t.end - t.start; val sz = len / count
     m.dataLoc = Checkpoint.Loc(t.shard, t.start + index * sz, t.start + (index + 1) * sz); m.count = count
     if t.dtype == "F16" || t.dtype == "BF16" || t.dtype == "F32" then return m
@@ -130,20 +133,20 @@ final class Checkpoint private (
           val e = entry(base + "." + suf); val v = Checkpoint.floatsOf(e.dtype, data(e))
           if v.length > 0 && v(0) > 0 && java.lang.Float.isFinite(v(0)) then ts = v(0)
         catch case _: Throwable => ()
-    val m = new MatrixView(); m.rows = t.shape(0).toInt; m.width = cols; m.dtype = t.dtype
+    val m = new MatrixView(); m.rows = t.shape(0).toInt; m.width = cols; m.dtype = t.dtype; m.tname = base + ".weight"
     m.dataLoc = loc(t); m.hasNative = true; m.nativeFmt = fmt; m.nativeScales = loc(se); m.nativeTs = ts; m
 
   private def rowBytes(bytes: Array[Byte], rows: Int, row: Int): Array[Byte] =
     val per = bytes.length / rows; java.util.Arrays.copyOfRange(bytes, row * per, (row + 1) * per)
 
-  private def rowOf(m: MatrixView, base: String, row: Int): Array[Float] =
+  private def rowArray(m: MatrixView, base: String, row: Int): Array[Float] =
     if row < 0 || row >= m.rows then throw new IllegalArgumentException(s"row $row out of range for $base")
     if m.hasNative then
       val fmt = m.nativeFmt
       val scales = rowBytes(slice(m.nativeScales), m.rows, row)
       val raw: Array[Byte] = rowBytes(slice(m.dataLoc), m.rows, row)
       val qm = QuantMatrix.fromRawPlanes(fmt, 1, m.width, raw, scales, m.nativeTs)
-      return qm.dequantize()
+      return qm.dequantizeArray()
     val bytes = rowBytes(slice(m.dataLoc), m.rows, row)
     val out: Array[Float] =
       if m.hasAffine then
@@ -183,7 +186,37 @@ final class Checkpoint private (
   def matrixDims(base: String, expert: Int): (Int, Int) =
     val m = matrixEntry(entry(base + ".weight"), base, if expert < 0 then null else Integer.valueOf(expert))
     (m.rows, m.width)
-  def row(base: String, r: Int): Array[Float] = rowOf(matrixEntry(entry(base + ".weight"), base, null), base, r)
+  /** Materialize a whole weight matrix as a dense F32 Tensor [rows, width].
+    * Dense F16/BF16/F32 takes the fast-safetensors tensor (zero-copy mmap
+    * view + dtype cast); affine/native quantized matrices are dequantized
+    * once at the packed-byte boundary into a real tensor. */
+  def matrixTensor(base: String, expert: Int): Tensor =
+    val m = matrixEntry(entry(base + ".weight"), base, if expert < 0 then null else Integer.valueOf(expert))
+    matrixTensorOf(m, expert)
+  private def matrixTensorOf(m: MatrixView, expert: Int): Tensor =
+    if !m.hasAffine && !m.hasNative then
+      val ft = if fastTensors != null then fastTensors.get(m.tname) else null
+      if ft != null then
+        val sel = if expert >= 0 && ft.dim() == 3 then ft.select(0L, expert.toLong) else ft
+        try
+          val f = sel.to(torch.ScalarType.Float)
+          try f.reshape(m.rows.toLong, m.width.toLong) finally if f ne sel then f.close()
+        finally if sel ne ft then sel.close()
+      else
+        val t = Checkpoint.tensorOf(m.dtype, slice(m.dataLoc))
+        try t.reshape(m.rows.toLong, m.width.toLong) finally t.close()
+    else
+      val all = new Array[Float](m.rows * m.width); var r = 0
+      while r < m.rows do { System.arraycopy(rowArray(m, m.tname.stripSuffix(".weight"), r), 0, all, r * m.width, m.width); r += 1 }
+      val t = Tensors.tensorOfFloats(all)
+      try t.reshape(m.rows.toLong, m.width.toLong) finally t.close()
+  def row(base: String, r: Int): Tensor =
+    val w = matrixTensor(base, -1)
+    try
+      if r < 0 || r >= w.size(0) then throw new IllegalArgumentException(s"row $r out of range for $base")
+      val n = w.narrow(0L, r.toLong, 1L)
+      try { val v = n.reshape(-1L); try v.clone() finally v.close() } finally n.close()
+    finally w.close()
 
   private var sharedBudget = 0L; private var sharedUsed0 = 0L
   private val cachedProj = new HashMap[String, Long]()
@@ -191,18 +224,25 @@ final class Checkpoint private (
   def sharedCacheBytes: Long = sharedUsed0
   private def rebuildShared(): Unit = { var s = 0L; for v <- cachedProj.values().toArray(new Array[java.lang.Long](0)) do s += v.longValue(); sharedUsed0 = s }
 
-  private def linearOf(base: String, x: Array[Float]): Array[Float] =
+  private def linearOf(base: String, x: Tensor): Tensor =
     val t = entry(base + ".weight"); val m = matrixEntry(t, base, null)
-    if x.length != m.width then throw new IllegalArgumentException(s"$base: expected width ${m.width}, got ${x.length}")
-    val y = new Array[Float](m.rows)
-    var r = 0; while r < m.rows do { val rowArr = rowOf(m, base, r); var s = 0f; var c = 0; while c < m.width do { s += rowArr(c) * x(c); c += 1 }; y(r) = s; r += 1 }
+    if x == null || x.numel() != m.width.toLong && x.dim() < 2 then throw new IllegalArgumentException(s"$base: expected width ${m.width}, got ${if x == null then 0 else x.numel()}")
+    if x.dim() >= 2 && x.size(1) != m.width.toLong then throw new IllegalArgumentException(s"$base: expected width ${m.width}, got ${x.size(1)}")
+    val w = matrixTensorOf(m, -1)
+    val y =
+      try
+        if x.dim() >= 2 then { val mm = w.mm(x.t()); try mm.t() finally mm.close() }
+        else w.mv(x.reshape(-1L))
+      finally w.close()
     if sharedBudget > 0 && !base.contains(".experts.") && !cachedProj.containsKey(base) then
       val blen = (m.dataLoc.end - m.dataLoc.start) + (if m.hasAffine then (m.scalesLoc.end - m.scalesLoc.start) + (m.biasesLoc.end - m.biasesLoc.start) else 0L)
       if blen > 0 then
         val total = if m.hasAffine then { val so = Checkpoint.alignUp(m.dataLoc.end - m.dataLoc.start, 256); val bo = so + Checkpoint.alignUp(m.scalesLoc.end - m.scalesLoc.start, 256); bo + (m.biasesLoc.end - m.biasesLoc.start) } else blen
         if total <= sharedBudget - sharedUsed0 then cachedProj.put(base, java.lang.Long.valueOf(total))
-    y
-  def linear(base: String, x: Array[Float]): Array[Float] = { val y = linearOf(base, x); rebuildShared(); y }
+    Codecs.checkFinite(y); y
+  def linear(base: String, x: Tensor): Tensor = { val y = linearOf(base, x); rebuildShared(); y }
+  def linearArray(base: String, x: Array[Float]): Array[Float] =
+    val t = Tensors.tensorOfFloats(x); try { val y = linear(base, t); try Tensors.toFloatArray(y) finally y.close() } finally t.close()
 
   // expert SLRU (Payload = data[+scales+biases+nativeScales])
   private var expertBudget = 0L; private var expertReserved = 0L
@@ -249,13 +289,13 @@ final class Checkpoint private (
     else
       touch(key); 1
   def prefetchExpert(base: String, expert: Int): Int = { expertGet(base, expert, false); 0 }
-  def expertLinear(base: String, expert: Int, x: Array[Float]): Array[Float] =
+  def expertLinear(base: String, expert: Int, x: Tensor): Tensor =
     try expertGet(base, expert, false) catch case _: Throwable => ()
     val t = entry(base + ".weight"); val m = matrixEntry(t, base, Integer.valueOf(expert))
-    if x.length != m.width then throw new IllegalArgumentException(s"$base expert $expert: expected width ${m.width}, got ${x.length}")
-    val y = new Array[Float](m.rows); var r = 0
-    while r < m.rows do { val rowArr = rowOf(m, base, r); var s = 0f; var c = 0; while c < m.width do { s += rowArr(c) * x(c); c += 1 }; y(r) = s; r += 1 }
-    y
+    if x == null || (x.dim() < 2 && x.numel() != m.width.toLong) || (x.dim() >= 2 && x.size(1) != m.width.toLong) then throw new IllegalArgumentException(s"$base expert $expert: expected width ${m.width}")
+    val w = matrixTensorOf(m, expert)
+    try if x.dim() >= 2 then { val mm = w.mm(x.t()); try mm.t() finally mm.close() } else w.mv(x.reshape(-1L))
+    finally w.close()
 
   private var kvFp16Flag = false; private var quantLmHeadFlag = false; private var targetQuantOrd = -1; private var actQuantOrd = 1
   def setKvFp16(e: Boolean): Unit = kvFp16Flag = e
@@ -273,11 +313,28 @@ final class Checkpoint private (
     val rt = Runtime.getRuntime()
     s"""{"phys_footprint_bytes":${rt.totalMemory() - rt.freeMemory()},"phys_footprint_peak_bytes":0,"rss_peak_bytes":$rss,"metal_allocated_bytes":0}"""
   def hasMistral5Mtp: Boolean = has("model.mtp.weight") || tensorNames.exists(_.contains("mtp"))
-  def greedyHead(base: String, vocab: Int, hiddenRows: Array[Array[Float]]): Array[Int] =
+  def greedyHead(base: String, vocab: Int, hiddenRows: Tensor): Array[Int] =
     val out = ArrayBuffer.empty[Int]
-    for h <- hiddenRows do { val logits = linear(base, h); out += Codecs.greedyToken(java.util.Arrays.copyOf(logits, math.min(vocab, logits.length))) }
+    if hiddenRows.dim() == 1 then
+      val logits = linear(base, hiddenRows)
+      try { val n = math.min(vocab.toLong, logits.numel()); val v = logits.narrow(0L, 0L, n); try out += Codecs.greedyToken(v) finally v.close() }
+      finally logits.close()
+    else
+      var r = 0L
+      while r < hiddenRows.size(0) do
+        val row = hiddenRows.narrow(0L, r, 1L)
+        try
+          val one = row.reshape(-1L)
+          try
+            val logits = linear(base, one)
+            try { val n = math.min(vocab.toLong, logits.numel()); val v = logits.narrow(0L, 0L, n); try out += Codecs.greedyToken(v) finally v.close() }
+            finally logits.close()
+          finally one.close()
+        finally row.close()
+        r += 1
     out.toArray
-  def close(): Unit = ()
+  def close(): Unit =
+    if fastTensors != null then { val it = fastTensors.values().iterator(); while it.hasNext do Tensors.closeQuiet(it.next()); fastTensors.clear() }
 
 object Checkpoint:
   final case class Entry(dtype: String, shape: Array[Long], shard: Int, start: Long, end: Long)
@@ -293,6 +350,18 @@ object Checkpoint:
       val o = new Array[Float](bytes.length / 2); var i = 0; while i < o.length do { o(i) = Codecs.f16ToF32(le16(bytes, i * 2)); i += 1 }; o
     case "BF16" =>
       val o = new Array[Float](bytes.length / 2); var i = 0; while i < o.length do { o(i) = Codecs.bf16ToF32(le16(bytes, i * 2)); i += 1 }; o
+    case other => throw new IllegalArgumentException(s"unsupported float dtype $other")
+  /** Tensor form of a raw safetensors payload slice (checkpoint boundary). */
+  def tensorOf(dtype: String, bytes: Array[Byte]): Tensor = dtype match
+    case "F32" =>
+      val t = Tensors.tensorOfBytes(bytes); try t.view(torch.ScalarType.Float) finally t.close()
+    case "BF16" =>
+      val t = Tensors.tensorOfBytes(bytes); try { val v = t.view(torch.ScalarType.BFloat16); try v.to(torch.ScalarType.Float) finally v.close() } finally t.close()
+    case "F16" =>
+      val t = Tensors.tensorOfBytes(bytes); try { val v = t.view(torch.ScalarType.Half); try v.to(torch.ScalarType.Float) finally v.close() } finally t.close()
+    case "U8" => Tensors.tensorOfBytes(bytes)
+    case "U32" => Tensors.tensorOfBytes(bytes)
+    case "I64" => Tensors.tensorOfBytes(bytes)
     case other => throw new IllegalArgumentException(s"unsupported float dtype $other")
   private def readJson(p: Path): JSONObject =
     val b = Files.readAllBytes(p)
@@ -346,4 +415,8 @@ object Checkpoint:
       case a: JSONArray => var i = 0; while i < a.length() do { eos += a.getInt(i); i += 1 }
       case n: Number => eos += n.intValue
       case _ => ()
-    new Checkpoint(cfg, shardBytes.toArray, entries, index, names, eos.toList)
+    val fastMap =
+      try Tensors.loadSafetensorsFast(dir, null)
+      catch case _: Throwable => new java.util.LinkedHashMap[String, Tensor]()
+    println(s"[checkpoint] fast safetensors tensors=${fastMap.size()}")
+    new Checkpoint(cfg, shardBytes.toArray, entries, index, names, eos.toList, fastMap)

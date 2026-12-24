@@ -1,65 +1,129 @@
 package org.bytedeco.inferpeak
 import scala.collection.mutable.ArrayBuffer
+import org.bytedeco.pytorch.{DoubleOptional, Scalar, Tensor, TensorOptional}
+import org.bytedeco.pytorch.global.torch
 
-/** Replica of qwen.rs pure kernels: RMSNorm(offset), causal depthwise
-  * conv1d, gated delta-rule step, RoPE rotate, softmax, packed
-  * in_proj_qkvz/ba split, hybrid-layer predicate and resident sizing. */
+/** Replica of qwen.rs pure kernels, Tensor-first: RMSNorm(offset), causal
+  * depthwise conv1d (fused silu), gated delta-rule step, RoPE rotate,
+  * softmax, packed in_proj_qkvz/ba split, hybrid-layer predicate. */
 object Qwen:
-  def rmsNorm(x:Array[Float],w:Array[Float],eps:Float,offset:Float):Array[Float] =
-    if x.isEmpty||x.length!=w.length then throw new IllegalArgumentException("empty RMSNorm input")
-    var dot=0f; for v<-x do dot+=v*v
-    val inv=(1.0/math.sqrt(dot.toDouble/x.length+eps)).toFloat
-    x.zip(w).map{case (a,b)=> if !java.lang.Float.isFinite(a)|| !java.lang.Float.isFinite(b) then throw new IllegalArgumentException("non-finite"); a*inv*(b+offset)}
+  def rmsNorm(x:Tensor,w:Tensor,eps:Float,offset:Float):Tensor =
+    if x==null||x.numel()==0||x.numel()!=w.numel() then throw new IllegalArgumentException("empty RMSNorm input")
+    Codecs.checkFinite(x); Codecs.checkFinite(w)
+    val size = x.size(x.dim()-1)
+    if offset == 0f then torch.rms_norm(x, Array(size), new TensorOptional(w), new DoubleOptional(eps.toDouble))
+    else
+      val w1 = w.add(new Scalar(offset.toDouble))
+      try torch.rms_norm(x, Array(size), new TensorOptional(w1), new DoubleOptional(eps.toDouble)) finally w1.close()
   def silu(x:Float):Float=x*Codecs.sigmoid(x)
-  final case class ConvolveResult(x:Array[Float],history:Array[Float])
-  def convolve(xIn:Array[Float],w:Array[Float],kernel:Int,historyIn:Array[Float]):ConvolveResult =
-    val x=xIn.clone(); var hist=historyIn.clone(); val channels=x.length
-    if w.length!=channels*kernel then throw new IllegalArgumentException(s"conv1d.weight: expected ${channels.toLong*kernel} elements, got ${w.length}")
-    val keep=w.length-channels
-    if hist.isEmpty then hist=new Array[Float](keep)
-    if hist.length!=keep then throw new IllegalArgumentException("invalid convolution state")
-    val full=new Array[Float](hist.length+channels); System.arraycopy(hist,0,full,0,hist.length); System.arraycopy(xIn,0,full,hist.length,channels)
-    var i=0; while i<channels do { var sum=0f; var t=0; while t<kernel do { sum+=full(t*channels+i)*w(i*kernel+t); t+=1 }; x(i)=silu(sum); i+=1 }
-    val nh=new Array[Float](keep); System.arraycopy(full,channels,nh,0,keep)
-    ConvolveResult(x,nh)
-  final case class DeltaStepResult(memory:Array[Float],out:Array[Float])
-  def deltaStep(memoryIn:Array[Float],q:Array[Float],k:Array[Float],vIn:Array[Float],decay:Float,beta:Float):DeltaStepResult =
-    val mem=memoryIn.clone(); val v=vIn.clone()
-    if q.length!=k.length||q.isEmpty||mem.length!=q.length*v.length then throw new IllegalArgumentException("invalid delta step dimensions")
-    var i=0; while i<v.length do
-      val off=i*k.length
-      var dot=0f; var j=0; while j<k.length do { dot+=mem(off+j)*k(j); j+=1 }
-      val correction=(v(i)-decay*dot)*beta
-      j=0; while j<k.length do { mem(off+j)=decay*mem(off+j)+k(j)*correction; j+=1 }
-      var o=0f; j=0; while j<q.length do { o+=mem(off+j)*q(j); j+=1 }; v(i)=o; i+=1
-    DeltaStepResult(mem,v)
-  def rotate(xIn:Array[Float],rotary:Int,theta:Int,pos:Int):Array[Float] =
-    val x=xIn.clone(); val half=rotary/2; var i=0
-    while i<half do
-      val angle=pos.toDouble*math.pow(theta.toDouble,-i.toDouble/half)
-      val s=math.sin(angle).toFloat; val c=math.cos(angle).toFloat
-      val a=x(i); val b=x(half+i); x(i)=a*c-b*s; x(half+i)=b*c+a*s; i+=1
-    x
-  def softmaxVec(xIn:Array[Float]):Array[Float] =
-    if xIn.isEmpty then throw new IllegalArgumentException("empty softmax")
-    val x=xIn.clone(); var mx=Float.NegativeInfinity
-    for v<-x do { if !java.lang.Float.isFinite(v) then throw new IllegalArgumentException("invalid softmax scores"); mx=math.max(mx,v) }
-    var sum=0f; var i=0; while i<x.length do { x(i)=math.exp((x(i)-mx).toDouble).toFloat; sum+=x(i); i+=1 }
-    if !java.lang.Float.isFinite(sum)||sum==0 then throw new IllegalArgumentException("invalid softmax scores")
-    i=0; while i<x.length do { x(i)/=sum; i+=1 }; x
-  final case class SplitResult(qkv:Array[Float],z:Array[Float],b:Array[Float],a:Array[Float])
-  def splitNext(packed:Array[Float],ba:Array[Float],nkL:Long,nvL:Long,dkL:Long,dvL:Long):SplitResult =
+  def siluT(x:Tensor):Tensor = torch.silu(x)
+  final case class ConvolveResult(x:Tensor,history:Tensor)
+  def convolve(xIn:Tensor,w:Tensor,kernel:Int,historyIn:Tensor):ConvolveResult =
+    if xIn==null||xIn.numel()==0 then throw new IllegalArgumentException("empty conv input")
+    val channels = xIn.numel().toInt
+    if w.numel()!=channels.toLong*kernel then throw new IllegalArgumentException(s"conv1d.weight: expected ${channels.toLong*kernel} elements, got ${w.numel()}")
+    val keep = w.numel()-channels
+    val hist: Tensor = if historyIn==null||historyIn.numel()==0 then Tensors.zeros(Array(keep), torch.ScalarType.Float, null) else historyIn.clone()
+    try
+      if hist.numel()!=keep then throw new IllegalArgumentException("invalid convolution state")
+      val full = Tensors.cat(Seq(hist, xIn.reshape(-1L)), 0L)
+      val wv = w.reshape(channels.toLong, kernel.toLong)
+      val fv = full.reshape(-1L, channels.toLong)
+      try
+        // causal depthwise: out[c] = sum_t full[t*C+c]*w[c*K+t]; full is [K?,C] window of last K rows
+        val win = fv.narrow(0L, fv.size(0)-kernel.toLong, kernel.toLong)
+        try
+          val prod = win.t().mul(wv) // [C,K]
+          val s = prod.sum(1L); prod.close()
+          val y = torch.silu(s); s.close()
+          val nh0 = fv.narrow(0L, 1L, keep/channels)
+          val nh = nh0.reshape(-1L); nh0.close()
+          // caller owns y and nh; full/hist handled below without closing nh source prematurely:
+          fv.close(); wv.close(); full.close(); hist.close()
+          ConvolveResult(y, nh)
+        finally win.close()
+      catch { case e:Throwable => fv.close(); wv.close(); full.close(); hist.close(); throw e }
+    catch { case e:Throwable => if hist!=null then try hist.close() catch case _:Throwable=>(); throw e }
+  final case class DeltaStepResult(memory:Tensor,out:Tensor)
+  def deltaStep(memoryIn:Tensor,q:Tensor,k:Tensor,vIn:Tensor,decay:Float,beta:Float):DeltaStepResult =
+    if q==null||k==null||q.numel()!=k.numel()||q.numel()==0||memoryIn.numel()!=q.numel()*vIn.numel() then throw new IllegalArgumentException("invalid delta step dimensions")
+    val dk=q.numel(); val dv=vIn.numel()
+    val mem=memoryIn.reshape(dv, dk).clone()
+    // per-row delta rule fused as tensor ops (inferrax GatedDeltaNet essence)
+    val dot = mem.mv(k)                    // [dv]
+    val corr0 = vIn.sub(dot.mul(new Scalar(decay.toDouble))); dot.close()
+    val corr = corr0.mul(new Scalar(beta.toDouble)); corr0.close()
+    val outer = torch.outer(k, corr)       // [dk,dv]
+    val decayed = mem.mul(new Scalar(decay.toDouble))
+    val upd = outer.t()
+    val nm = decayed.add(upd); decayed.close(); upd.close(); outer.close(); corr.close(); mem.close()
+    val out = nm.mv(q)
+    try DeltaStepResult(nm.reshape(-1L), out) catch { case e:Throwable => nm.close(); out.close(); throw e }
+    finally ()
+  // NOTE: DeltaStepResult.memory reshape view keeps nm alive via view semantics; caller closes result.memory/out files.
+  def rotate(xIn:Tensor,rotary:Int,theta:Int,pos:Int):Tensor =
+    val x=xIn.clone(); val half=rotary/2
+    if half<=0 then return x
+    val xv = x.reshape(-1L, rotary.toLong)
+    // build cos/sin [half] on x device via host scalars (boundary)
+    val cosArr=new Array[Float](half); val sinArr=new Array[Float](half); var i=0
+    while i<half do { val a=pos.toDouble*math.pow(theta.toDouble,-i.toDouble/half); cosArr(i)=math.cos(a).toFloat; sinArr(i)=math.sin(a).toFloat; i+=1 }
+    val cosT=Tensors.tensorOfFloats(cosArr); val sinT=Tensors.tensorOfFloats(sinArr)
+    try
+      val aPart=xv.narrow(1L,0L,half.toLong); val bPart=xv.narrow(1L,half.toLong,half.toLong)
+      val ac=aPart.mul(cosT); val bs=bPart.mul(sinT); val bc=bPart.mul(cosT); val as=aPart.mul(sinT)
+      val na=ac.sub(bs); val nb=bc.add(as)
+      ac.close(); bs.close(); bc.close(); as.close(); aPart.close(); bPart.close()
+      val cat=Tensors.cat(Seq(na,nb),1L); na.close(); nb.close()
+      // remainder dims beyond rotary unchanged
+      if xv.size(1)>rotary.toLong then
+        val rest=xv.narrow(1L,rotary.toLong,xv.size(1)-rotary.toLong)
+        val r=Tensors.cat(Seq(cat,rest),1L); rest.close(); cat.close(); xv.close(); cosT.close(); sinT.close(); x.close(); r
+      else { xv.close(); cosT.close(); sinT.close(); x.close(); cat }
+    catch { case e:Throwable => xv.close(); cosT.close(); sinT.close(); x.close(); throw e }
+  def softmaxVec(x:Tensor):Tensor =
+    if x==null||x.numel()==0 then throw new IllegalArgumentException("empty softmax")
+    Codecs.checkFinite(x); torch.softmax(x.reshape(-1L), 0L)
+  final case class SplitResult(qkv:Tensor,z:Tensor,b:Tensor,a:Tensor)
+  def splitNext(packed:Tensor,ba:Tensor,nkL:Long,nvL:Long,dkL:Long,dvL:Long):SplitResult =
     val nk=nkL.toInt; val nv=nvL.toInt; val dk=dkL.toInt; val dv=dvL.toInt
     if nk==0||nv%nk!=0 then throw new IllegalArgumentException("linear value head count must be a multiple of key head count")
-    if packed.length!=2*(nk*dk+nv*dv) then throw new IllegalArgumentException("in_proj_qkvz size")
-    if ba.length!=2*nv then throw new IllegalArgumentException("in_proj_ba size")
+    if packed.numel()!=2L*(nk*dk+nv*dv) then throw new IllegalArgumentException("in_proj_qkvz size")
+    if ba.numel()!=2L*nv then throw new IllegalArgumentException("in_proj_ba size")
     val group=nv/nk; val vg=group*dv
-    val qkv=new Array[Float](2*nk*dk+nv*dv); val z=new Array[Float](nv*dv); val b=new Array[Float](nv); val a=new Array[Float](nv)
-    var zi=0; var i=0
+    val p=packed.reshape(-1L); val bFlat=ba.reshape(-1L)
+    val qParts=scala.collection.mutable.ArrayBuffer.empty[Tensor]; val zParts=scala.collection.mutable.ArrayBuffer.empty[Tensor]
+    var i=0
+    while i<nk do
+      val base=i*2*(dk+vg)
+      qParts+=p.narrow(0L,base.toLong,dk.toLong)
+      qParts+=p.narrow(0L,(base+dk).toLong,dk.toLong)
+      qParts+=p.narrow(0L,(base+2*dk).toLong,vg.toLong)
+      zParts+=p.narrow(0L,(base+2*dk+vg).toLong,vg.toLong)
+      i+=1
+    // Interleaved qkv layout is NOT a plain concat of the pieces above in
+    // original order: original writes k-block at (nk+i)*dk and v-block at
+    // 2*nk*dk+i*vg. Rebuild into zero tensors via copy_ to stay exact.
+    val qkv=Tensors.zeros(Array((2*nk*dk+nv*dv).toLong), torch.ScalarType.Float, null)
+    val z=Tensors.zeros(Array((nv*dv).toLong), torch.ScalarType.Float, null)
+    i=0
     while i<nk do
       val base=i*2*(dk+vg); val kk=(nk+i)*dk; val vv=2*nk*dk+i*vg
-      System.arraycopy(packed,base,qkv,i*dk,dk); System.arraycopy(packed,base+dk,qkv,kk,dk); System.arraycopy(packed,base+2*dk,qkv,vv,vg); System.arraycopy(packed,base+2*dk+vg,z,zi,vg); zi+=vg; i+=1
-    var h=0; while h<nk do { val base=h*2*group; var j=0; while j<group do { b(h*group+j)=ba(base+j); a(h*group+j)=ba(base+group+j); j+=1 }; h+=1 }
+      val s1=p.narrow(0L,base.toLong,dk.toLong); val d1=qkv.narrow(0L,(i*dk).toLong,dk.toLong); d1.copy_(s1); s1.close(); d1.close()
+      val s2=p.narrow(0L,(base+dk).toLong,dk.toLong); val d2=qkv.narrow(0L,kk.toLong,dk.toLong); d2.copy_(s2); s2.close(); d2.close()
+      val s3=p.narrow(0L,(base+2*dk).toLong,vg.toLong); val d3=qkv.narrow(0L,vv.toLong,vg.toLong); d3.copy_(s3); s3.close(); d3.close()
+      val s4=p.narrow(0L,(base+2*dk+vg).toLong,vg.toLong); val d4=z.narrow(0L,(i*vg).toLong,vg.toLong); d4.copy_(s4); s4.close(); d4.close()
+      i+=1
+    qParts.foreach(_.close()); zParts.foreach(_.close())
+    val b=Tensors.zeros(Array(nv.toLong), torch.ScalarType.Float, null)
+    val a=Tensors.zeros(Array(nv.toLong), torch.ScalarType.Float, null)
+    var h=0
+    while h<nk do
+      val base=h*2*group
+      val sb=bFlat.narrow(0L,base.toLong,group.toLong); val db=b.narrow(0L,(h*group).toLong,group.toLong); db.copy_(sb); sb.close(); db.close()
+      val sa=bFlat.narrow(0L,(base+group).toLong,group.toLong); val da=a.narrow(0L,(h*group).toLong,group.toLong); da.copy_(sa); sa.close(); da.close()
+      h+=1
+    p.close(); bFlat.close()
     SplitResult(qkv,z,b,a)
   def isLinear(hasTypes:Boolean,typ:String,index:Int,interval:Long):Boolean =
     if hasTypes then
@@ -79,10 +143,11 @@ object Qwen:
     try { math.multiplyExact(nk,dk); math.multiplyExact(nv,dv); math.multiplyExact(2L,(nk*dk+nv*dv)) } catch case _:ArithmeticException=> throw new IllegalArgumentException("tensor dimensions overflow")
   final case class RouteAssignment(id:Int,row:Int,rank:Int,weight:Float)
   final case class NextRoutesResult(routes:Array[RouteAssignment],cursors:Array[Int])
-  def nextRoutes(ids:Array[Int],weights:Array[Float],rowLens:Array[Int],cursorsIn:Array[Int]):NextRoutesResult =
+  def nextRoutes(ids:Array[Int],weights:Tensor,rowLens:Array[Int],cursorsIn:Array[Int]):NextRoutesResult =
     val cursors=cursorsIn.clone(); val nrows=rowLens.length
+    val wArr=Tensors.toFloatArray(weights)
     val tops=ArrayBuffer.empty[Array[Int]]; val topsW=ArrayBuffer.empty[Array[Float]]
-    var off=0; var r=0; while r<nrows do { val len=rowLens(r); tops+=ids.slice(off,off+len); topsW+=weights.slice(off,off+len); off+=len; r+=1 }
+    var off=0; var r=0; while r<nrows do { val len=rowLens(r); tops+=ids.slice(off,off+len); topsW+=wArr.slice(off,off+len); off+=len; r+=1 }
     val sel=ArrayBuffer.empty[Int]
     var done=false; r=0
     while r<nrows&& !done do
@@ -102,7 +167,6 @@ object Qwen:
       if planes(t)!=0&&planes(t+1)!=0&&planes(t+2)!=0 then complete+=1 else { planes(t)=0; planes(t+1)=0; planes(t+2)=0 }
       t+=3
     complete
-  // qwen/mlp routing + resident block sizing (mlp.rs / resident.rs)
-  def mlpRouteTopk(logits:Array[Float],k:Int):Array[Int]=Codecs.routeTopkIds(logits,k)
+  def mlpRouteTopk(logits:Tensor,k:Int):Array[Int]=Codecs.routeTopkIds(logits,k)
   def blockScratchBytes(hidden:Int,intermediate:Int,experts:Int):Long =
     try math.multiplyExact(hidden.toLong,intermediate)*4+experts.toLong*16 catch case _:ArithmeticException=> throw new IllegalArgumentException("tensor dimensions overflow")

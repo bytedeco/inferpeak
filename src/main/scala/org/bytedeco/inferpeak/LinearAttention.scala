@@ -1,5 +1,6 @@
 package org.bytedeco.inferpeak
 import scala.collection.mutable.ArrayBuffer
+import org.bytedeco.pytorch.Tensor
 
 /** Replica of linear.rs / linear/attention.rs / prefix.rs / prefill.rs /
   * swiglu.rs pure layout math not already in Linear.scala. */
@@ -23,15 +24,15 @@ object LinearAttention:
     Layout(cols.toInt,bits.toInt,group.toInt,format,weightStride,paramStride,0f,0,0,1f)
   final case class AttnShape(heads:Int,nk:Int,dk:Int,dv:Int,conv:Int,gate:Int,rotary:Int,pos:Int,eps:Float,theta:Float)
   final case class QsaShape(blockTopk:Int,nHeads:Int,headDim:Int,compressRatio:Int)
-  def stateValidate(s:AttnShape,qsa:QsaShape,w:Array[Float]):Unit =
+  def stateValidate(s:AttnShape,qsa:QsaShape,w:Tensor):Unit =
     if !(s.heads>=1&&s.heads<=64)||s.nk==0||s.heads%s.nk!=0|| !(s.dk>=1&&s.dk<=256)|| !(s.dv>=1&&s.dv<=256)||s.conv>8||(if s.conv==0 then s.gate>2 else s.gate>1)||s.rotary>s.dk||s.rotary%2!=0||(s.conv==0&&s.dk!=s.dv)||s.pos!=0|| !java.lang.Float.isFinite(s.eps)||s.eps<=0|| !java.lang.Float.isFinite(s.theta)||s.theta<=0 then throw new IllegalArgumentException("invalid resident attention shape")
     if qsa.blockTopk>0 then
       if s.conv!=0||qsa.nHeads==0||qsa.nHeads>16||qsa.headDim==0||qsa.headDim>256||qsa.compressRatio==0||qsa.blockTopk>2048||s.rotary>qsa.headDim then throw new IllegalArgumentException("invalid resident QSA shape")
     val qsaNorms=if s.conv==0&&qsa.blockTopk>0 then 2L*qsa.headDim else 0L
     val expected=if s.conv==0 then 2L*s.dk+qsaNorms else ((2L*s.nk*s.dk+s.heads.toLong*s.dv)*s.conv+2L*s.heads+s.dv)
-    if w.length!=expected|| !Linear.allFinite(w) then throw new IllegalArgumentException("invalid resident attention weights")
+    if w==null||w.numel()!=expected|| !Tensors.isFiniteAll(w) then throw new IllegalArgumentException("invalid resident attention weights")
   final case class MoeTile(expertId:Int,slotStart:Int,len:Int,pad:Int)
-  final case class SlotAssignment(slots:Array[Int],toks:Array[Int],weights:Array[Float],tiles:Array[MoeTile],waveCounts:Array[Int],waveLens:Array[Int])
+  final case class SlotAssignment(slots:Array[Int],toks:Array[Int],weights:Tensor,tiles:Array[MoeTile],waveCounts:Array[Int],waveLens:Array[Int])
   def prefillAssignSlots(toks:Array[Int],ranks:Array[Int],wts:Array[Float],offsets:Array[Int],topK:Int,totalTokens:Int):SlotAssignment =
     val experts=offsets.length-1
     val slots=Array.fill(math.max(0,totalTokens*topK))(-1)
@@ -51,7 +52,7 @@ object LinearAttention:
         curTiles+=MoeTile(eid,slotStart,len,0); cs=ce
       eid+=1
     if curTiles.nonEmpty then { waveCounts+=curTok.size; waveLens+=curTok.size; allTiles++=curTiles; allTok++=curTok; allWt++=curWt }
-    SlotAssignment(slots,allTok.toArray,allWt.toArray,allTiles.toArray,waveCounts.toArray,waveLens.toArray)
+    SlotAssignment(slots,allTok.toArray,Tensors.tensorOfFloats(allWt.toArray),allTiles.toArray,waveCounts.toArray,waveLens.toArray)
   // prefix.rs delta log pool accounting
   def deltaLogBytes(nk:Long,dk:Long,heads:Long,dv:Long,span:Long):Long=Linear.deltaLogBytes(nk,dk,heads,dv,span)
   def deltaRecordFits(budget:Long,used:Long,nk:Long,dk:Long,heads:Long,dv:Long,span:Long):Int=Linear.deltaRecordFits(budget,used,nk,dk,heads,dv,span)

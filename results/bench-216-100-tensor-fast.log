@@ -1,0 +1,39 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=32 n=100 ==
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.gc_count_getter_t
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors-fast] tensors=311
+[safetensors-fast] lm_head.weight dtype=BF16 shape=[151936,1024]
+[safetensors-fast] model.embed_tokens.weight dtype=BF16 shape=[151936,1024]
+[safetensors-fast] model.layers.0.input_layernorm.weight dtype=BF16 shape=[1024]
+[safetensors-fast] model.layers.0.mlp.down_proj.weight dtype=BF16 shape=[1024,3072]
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x7359a9b04150,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x7359a9b04150,deallocatorAddress=0x7364e642e720]] cuda=true fastTensors=311
+GEN ms=394 promptTok=14 outTok=8
+WARMUP: <think>
+好的，用户让我简单介绍一下
+[  1] chunkMs=701 promptTok=14 outTok=32 ans=<think>
+好的，用户让我用一句话介绍自己。首先，我需要确定用户的需求是什么。他们可能是在测试我的回答能力，或者想了解我的
+[  2] chunkMs=701 promptTok=17 outTok=32 ans=<think>
+好的，用户问的是中国的首都是哪里，为什么叫北京。首先，我需要确认用户的问题是否正确。中国的首都是北京，这是
+[  3] chunkMs=701 promptTok=17 outTok=32 ans=<think>
+嗯，用户让我解释什么是人工智能，用通俗的语言。首先，我需要确定用户的需求是什么。他们可能对AI不太了解，或者需要
+[ 20] chunkMs=701 promptTok=18 outTok=32 ans=<think>
+好的，用户问的是如何保持健康的生活习惯，需要列出五条。首先，我得确定用户的需求是什么。可能他们正在寻找实用
+[ 40] chunkMs=664 promptTok=31 outTok=32 ans=<think>
+好的，我现在要解决的问题是把数字5、2、9、1、7按从小到大的顺序排列。首先，我需要确认
+[ 60] chunkMs=705 promptTok=18 outTok=32 ans=<think>
+好的，用户让我列出五种常见的编程语言及其用途。首先，我需要确定用户的需求是什么。他们可能是在学习编程，或者需要
+[ 80] chunkMs=650 promptTok=14 outTok=32 ans=<think>
+嗯，用户问为什么天空是蓝色的。这个问题看起来挺基础的，但可能需要更深入的解释。首先，我得回忆一下
+[100] chunkMs=645 promptTok=22 outTok=32 ans=<think>
+好的，用户让我用一句话总结回答的要点，并给出三个关键词。首先，我需要仔细阅读用户提供的回答内容，确保理解其中的关键
+== INFERPEAK BENCH RESULT ==
+prompts_ok=100/100 total_ms=3385 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=945.35
+throughput_total_tok_s=1418.32
+avg_ms_per_prompt=33.9
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

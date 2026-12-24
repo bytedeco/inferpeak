@@ -110,14 +110,14 @@ Compile / run / fork := true
 |---|---|---:|---:|
 | v1 | 每步全序列重算 + 每条 GC | 25.50 | 30.61 |
 | v2 | 增量 KV 逐条 decode | 42.47 | 53.11 |
-| **最终** | **PyTorch 2.16 + batched prefill + 共享 RoPE + 批量 argmax + 显式 close + ChatML** | **943.12** | **1414.97** |
+| **最终** | **PyTorch 2.16 + batched prefill + 共享 RoPE + 批量 argmax + 显式 close + ChatML + safetensors FastSafeLoader(copyOut=false) + Tensor 主导 + Accel 融合/paged KV/prefix cache/expert tier/hardware fit** | **945.35** | **1418.32** |
 
 ```
-prompts_ok=100/100 total_ms=3393 prompt_tokens=1601 out_tokens_approx=3200
-throughput_out_tok_s=943.12 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
+prompts_ok=100/100 total_ms=3385 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=945.35 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
 ```
 
-发布前复验 `results/bench-216-100-final.log`：695.80 tok/s（同机波动区间约 696–946）；最佳日志 `results/bench-216-100-chat.log`；完整对比与正确性核对见 [`doc/BENCHMARK.md`](doc/BENCHMARK.md)。
+发布前复验 `results/bench-216-100-final.log`：695.80 tok/s（同机波动区间约 696–946）；最佳日志 `results/bench-216-100-tensor-fast.log`；完整对比与正确性核对见 [`doc/BENCHMARK.md`](doc/BENCHMARK.md)。
 
 ## 目录
 
@@ -126,7 +126,7 @@ src/main/scala/org/bytedeco/inferpeak/      引擎本体 + 各复刻模块，app
 examples/                                   Chat/Batch/SchedulerQuant 可运行示例
 doc/                                        API.md / BENCHMARK.md / BUILD_AND_RUN.md
 scripts/                                    build.sh / run-bench.sh / run-parity.sh / run-example.sh
-results/                                    历史压测日志（以 bench-216-100-chat.log 为最终口径）
+results/                                    历史压测日志（以 bench-216-100-tensor-fast.log 为最终口径）
 REPLICA_MANIFEST.md                         inferrax Rust 模块 -> Scala 文件映射
 ```
 

@@ -1,6 +1,7 @@
 package org.bytedeco.inferpeak.examples
 
-import org.bytedeco.inferpeak.{QuantFormat, QuantMatrix, Scheduler}
+import org.bytedeco.inferpeak.{QuantFormat, QuantMatrix, Scheduler, Tensors}
+import org.bytedeco.pytorch.Tensor
 
 /** Pure-Scala examples: no GPU, no model file needed.
   *
@@ -22,6 +23,8 @@ import org.bytedeco.inferpeak.{QuantFormat, QuantMatrix, Scheduler}
   for fmt <- QuantFormat.values do
     val cols = math.max(64, fmt.colsAlignment)
     val w = Array.tabulate(cols)(i => 0.01f * (1 + i % 7))
-    val m = QuantMatrix.fromF32(fmt, 1, cols, w)
-    val y = m.matmul(Array.fill(cols)(0.1f))
-    println(f"$fmt%-10s sqnr=${m.sqnr(w)}%7.2f dB out0=${y(0)}%.4f bytes=${m.bytesLen}")
+    val wT = Tensors.tensorOfFloats(w); val xT = Tensors.tensorOfFloats(Array.fill(cols)(0.1f))
+    val m = QuantMatrix.fromF32(fmt, 1, cols, wT)
+    val y: Tensor = m.matmul(xT)
+    println(f"$fmt%-10s sqnr=${m.sqnr(wT)}%7.2f dB out0=${Tensors.toFloatArray(y)(0)}%.4f bytes=${m.bytesLen} plan=${m.dispatchPlan(1).kernel.label}")
+    wT.close(); xT.close(); y.close()

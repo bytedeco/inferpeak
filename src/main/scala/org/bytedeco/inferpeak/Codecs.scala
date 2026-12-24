@@ -1,14 +1,23 @@
 package org.bytedeco.inferpeak
 import java.lang.Math.{sqrt,exp,abs,max,min,floor,ceil}
 import scala.collection.mutable.ArrayBuffer
+import org.bytedeco.pytorch.{DoubleOptional, Tensor, TensorOptional}
+import org.bytedeco.pytorch.global.torch
 
+/** Tensor-first codec kernels (replica of inferrax quant.rs / qwen4 math.rs
+  * scalar codecs + fused vector ops).
+  *
+  * Primary API works on `org.bytedeco.pytorch.Tensor`. Scalar helpers remain
+  * for bit-level packing/unpacking boundaries only. `Array[Float]` is never
+  * a compute input/output type here (token-id sequences in lookahead are the
+  * documented id boundary). */
 object Codecs:
   def bf16ToF32(bits:Int):Float = java.lang.Float.intBitsToFloat((bits&0xffff)<<16)
   def f32ToBf16(v:Float):Int = { val bits=java.lang.Float.floatToRawIntBits(v); val lsb=(bits>>>16)&1; ((bits+0x7fff+lsb)>>>16)&0xffff }
   def f32ToF16(v:Float):Int =
-    val bits=java.lang.Float.floatToRawIntBits(v); val sign=(bits>>>16)&0x8000; var exp=(bits>>>23)&0xff; val mant=bits&0x7fffff
-    if exp==255 then return sign|0x7c00|(if mant!=0 then 0x0200 else 0)
-    var e=exp-127+15
+    val bits=java.lang.Float.floatToRawIntBits(v); val sign=(bits>>>16)&0x8000; var e0=(bits>>>23)&0xff; val mant=bits&0x7fffff
+    if e0==255 then return sign|0x7c00|(if mant!=0 then 0x0200 else 0)
+    var e=e0-127+15
     if e>=31 then return sign|0x7bff
     if e<=0 then
       if e < -10 then return sign
@@ -53,74 +62,138 @@ object Codecs:
     sign|best
   def rustRound(v:Float):Float = if v>=0 then floor(v+0.5f).toFloat else ceil(v-0.5f).toFloat
   def roundClamp(v:Float,lo:Float,hi:Float):Float = max(lo,min(hi,rustRound(v)))
-  def checkFinite(a:Array[Float]):Unit = { var i=0; while i<a.length do { if !java.lang.Float.isFinite(a(i)) then throw new IllegalArgumentException(s"non-finite value at $i: ${a(i)}"); i+=1 } }
-  def checkFinite1(v:Float):Unit = if !java.lang.Float.isFinite(v) then throw new IllegalArgumentException(s"non-finite value: $v")
-  def greedyToken(logits:Array[Float]):Int =
-    if logits==null||logits.isEmpty then throw new IllegalArgumentException("invalid vocabulary size")
-    var b=Float.NegativeInfinity
-    for v <- logits do { val s=if java.lang.Float.isFinite(v) then v else Float.PositiveInfinity; if s>b then b=s }
-    if !java.lang.Float.isFinite(b) then throw new IllegalArgumentException("non-finite logit")
-    var i=0; while i<logits.length do { if java.lang.Float.isFinite(logits(i))&&logits(i)==b then return i; i+=1 }
-    throw new IllegalArgumentException("finite maximum exists")
   def sigmoid(x:Float):Float = (1f/(1f+exp(-x.toDouble).toFloat))
-  def siluVec(x:Array[Float]):Array[Float] = x.map{ v => checkFinite1(v); v*sigmoid(v) }
-  def softmax(x:Array[Float]):Array[Float] =
-    if x.isEmpty then throw new IllegalArgumentException("empty softmax")
-    var mx=Float.NegativeInfinity
-    for v <- x do { if !java.lang.Float.isFinite(v) then throw new IllegalArgumentException("non-finite logit"); mx=max(mx,v) }
-    var den=0.0; var i=0; val o=new Array[Float](x.length)
-    while i<x.length do { den+=exp((x(i)-mx).toDouble); i+=1 }
-    i=0; while i<x.length do { o(i)=(exp((x(i)-mx).toDouble)/den).toFloat; i+=1 }
-    o
-  def groupedRmsNorm(x:Array[Float],off:Array[Float],eps:Float):Array[Float] =
-    if x.isEmpty||x.length!=off.length||x.length%4!=0 then throw new IllegalArgumentException("invalid Qwen4 grouped RMSNorm dimensions")
-    checkFinite(x); checkFinite(off); val d=x.length/4; val o=new Array[Float](x.length)
-    for s <- 0 until 4 do
-      var ms=0f; var i=0; while i<d do { val v=x(s*d+i); ms+=v*v; i+=1 }; ms/=d
-      if !java.lang.Float.isFinite(ms) then throw new IllegalArgumentException("non-finite Qwen4 RMSNorm mean square")
-      val inv=(1.0/sqrt((ms+eps).toDouble)).toFloat; i=0; while i<d do { o(s*d+i)=x(s*d+i)*inv*(1f+off(s*d+i)); i+=1 }
-    o
-  def hcMix(normed:Array[Float],up:Array[Float]):Array[Float] =
-    if up.length!=normed.length||up.isEmpty||up.length%4!=0 then throw new IllegalArgumentException("invalid Qwen4 input mix dimensions")
-    checkFinite(normed); checkFinite(up); val d=up.length/4; val m=new Array[Float](d)
-    for s <- 0 until 4 do { var i=0; while i<d do { m(i)+=normed(s*d+i)*sigmoid(up(s*d+i))/4f; i+=1 } }
-    m
-  def hcInject(residual:Array[Float],x:Array[Float],logits:Array[Float]):Array[Float] =
-    if logits.length!=4 then throw new IllegalArgumentException("invalid Qwen4 block injection dimensions")
-    if x.isEmpty||residual.length!=x.length*4 then throw new IllegalArgumentException("invalid Qwen4 block injection dimensions")
-    checkFinite(x); val r=residual.clone()
-    for s <- 0 until 4 do { val sc=2f*sigmoid(logits(s)/4f); var i=0; while i<x.length do { r(s*x.length+i)+=sc*x(i); i+=1 } }
-    r
-  def pleGate(key:Array[Float],query:Array[Float],value:Array[Float]):Array[Float] =
-    val d=value.length
-    if d==0||key.length!=query.length||key.length!=d*4 then throw new IllegalArgumentException("invalid Qwen4 PLE projection dimensions")
-    checkFinite(key); checkFinite(query); checkFinite(value); val o=new Array[Float](key.length)
-    for s <- 0 until 4 do
-      var dot=0f; var i=0; while i<d do { dot+=key(s*d+i)*query(s*d+i); i+=1 }; dot/=(sqrt(d.toDouble).toFloat)
-      val score=if dot==0 then 0f else (math.signum(dot)*sqrt(max(abs(dot),1e-6f).toDouble)).toFloat
-      val sc=sigmoid(score); i=0; while i<d do { o(s*d+i)=value(i)*sc; i+=1 }
-    o
-  def routeTopkIds(logits:Array[Float],k:Int):Array[Int] =
-    if k<=0||k>logits.length then throw new IllegalArgumentException("invalid num_experts_per_tok")
-    for v <- logits do if !java.lang.Float.isFinite(v) then throw new IllegalArgumentException("invalid router logits")
-    logits.indices.toArray.sortBy(i=>(-logits(i),i)).take(k)
-  def routeTopkWeights(logits:Array[Float],k:Int,normalize:Boolean):Array[Float] =
-    val ids=routeTopkIds(logits,k); val probs=softmax(logits); val w=new Array[Float](k); var mass=0f
-    var i=0; while i<k do { w(i)=probs(ids(i)); mass+=w(i); i+=1 }
-    if normalize then { i=0; while i<k do { w(i)/=mass; i+=1 } }
-    w
-  def shortconvPush(weights:Array[Float],kernel:Int,dilation:Int,history:Array[Float],channels:Int,x:Array[Float]):Array[Float] =
-    if channels<=0||kernel<=0||dilation<=0||weights.length!=kernel*channels then throw new IllegalArgumentException("invalid ShortConv weights")
+
+  // ---- Tensor vector API (default) ----
+  def checkFinite(t: Tensor): Unit = Tensors.assertFinite(t, "tensor")
+  def greedyToken(logits: Tensor): Int =
+    if logits == null || logits.numel() == 0 then throw new IllegalArgumentException("invalid vocabulary size")
+    // scalar boundary: exactly one token crosses to host; scan keeps original
+    // first-finite-maximum semantics.
+    val a = Tensors.toFloatArray(logits)
+    var b=Float.NegativeInfinity
+    for v <- a do { val s=if java.lang.Float.isFinite(v) then v else Float.PositiveInfinity; if s>b then b=s }
+    if !java.lang.Float.isFinite(b) then throw new IllegalArgumentException("non-finite logit")
+    var i=0; while i<a.length do { if java.lang.Float.isFinite(a(i))&&a(i)==b then return i; i+=1 }
+    throw new IllegalArgumentException("finite maximum exists")
+  def siluVec(x: Tensor): Tensor = { checkFinite(x); torch.silu(x) }
+  def softmax(x: Tensor): Tensor =
+    if x == null || x.numel() == 0 then throw new IllegalArgumentException("empty softmax")
+    checkFinite(x)
+    val dim = if x.dim() <= 1 then 0L else x.dim() - 1
+    torch.softmax(x, dim)
+  def groupedRmsNorm(x: Tensor, off: Tensor, eps: Float): Tensor =
+    if x == null || x.numel() == 0 || x.numel() != off.numel() || x.numel() % 4 != 0 then throw new IllegalArgumentException("invalid Qwen4 grouped RMSNorm dimensions")
+    checkFinite(x); checkFinite(off)
+    val d = x.numel() / 4
+    val xv = x.reshape(4L, d)
+    val w = off.add(new org.bytedeco.pytorch.Scalar(1.0))
+    try torch.rms_norm(xv, Array(d), new TensorOptional(w), new DoubleOptional(eps.toDouble))
+    finally { xv.close(); w.close() }
+  def hcMix(normed: Tensor, up: Tensor): Tensor =
+    if up == null || normed == null || up.numel() != normed.numel() || up.numel() == 0 || up.numel() % 4 != 0 then throw new IllegalArgumentException("invalid Qwen4 input mix dimensions")
+    checkFinite(normed); checkFinite(up)
+    val d = up.numel() / 4
+    val nv = normed.reshape(4L, d); val uv = up.reshape(4L, d)
+    try
+      val s = uv.sigmoid()
+      try { val p = nv.mul(s); try { val sum = p.sum(0L); try sum.div(new org.bytedeco.pytorch.Scalar(4.0)) finally sum.close() } finally p.close() }
+      finally s.close()
+    finally { nv.close(); uv.close() }
+  def hcInject(residual: Tensor, x: Tensor, logits: Tensor): Tensor =
+    if logits == null || logits.numel() != 4 then throw new IllegalArgumentException("invalid Qwen4 block injection dimensions")
+    if x == null || x.numel() == 0 || residual.numel() != x.numel() * 4 then throw new IllegalArgumentException("invalid Qwen4 block injection dimensions")
+    checkFinite(x); checkFinite(residual); checkFinite(logits)
+    val d = x.numel()
+    val rv = residual.reshape(4L, d)
+    val scaled = logits.div(new org.bytedeco.pytorch.Scalar(4.0))
+    try
+      val sig = scaled.sigmoid()
+      try
+        val sc = sig.mul(new org.bytedeco.pytorch.Scalar(2.0))
+        try
+          val col = sc.reshape(4L, 1L)
+          try { val add = col.mul(x); try rv.add(add) finally add.close() } finally col.close()
+        finally sc.close()
+      finally sig.close()
+    finally { scaled.close(); rv.close() }
+  def pleGate(key: Tensor, query: Tensor, value: Tensor): Tensor =
+    val d = if value == null then 0L else value.numel()
+    if d == 0 || key.numel() != query.numel() || key.numel() != d * 4 then throw new IllegalArgumentException("invalid Qwen4 PLE projection dimensions")
+    checkFinite(key); checkFinite(query); checkFinite(value)
+    val kv = key.reshape(4L, d); val qv = query.reshape(4L, d)
+    try
+      val prod = kv.mul(qv)
+      try
+        val dot0 = prod.sum(1L)
+        try
+          val dot = dot0.div(new org.bytedeco.pytorch.Scalar(math.sqrt(d.toDouble)))
+          try
+            val sc0 = dot.abs().clamp_min(new org.bytedeco.pytorch.Scalar(1e-6))
+            try
+              val root = sc0.sqrt()
+              try
+                val signed = dot.sign().mul(root)
+                try
+                  val s = signed.sigmoid()
+                  try { val col = s.reshape(4L, 1L); try col.mul(value) finally col.close() } finally s.close()
+                finally signed.close()
+              finally root.close()
+            finally sc0.close()
+          finally dot.close()
+        finally dot0.close()
+      finally prod.close()
+    finally { kv.close(); qv.close() }
+  def routeTopkIds(logits: Tensor, k: Int): Array[Int] =
+    if k <= 0 || k > logits.numel() then throw new IllegalArgumentException("invalid num_experts_per_tok")
+    checkFinite(logits)
+    val kk = math.min(k.toLong, logits.numel())
+    val pair = torch.topk(logits.reshape(-1L), kk, -1L, true, true)
+    try Tensors.toIntArray(pair.get1()) finally pair.close()
+  def routeTopkWeights(logits: Tensor, k: Int, normalize: Boolean): Tensor =
+    checkFinite(logits)
+    val kk = math.min(k.toLong, logits.numel())
+    val pair = torch.topk(logits.reshape(-1L), kk, -1L, true, true)
+    try
+      val vals = pair.get0()
+      if normalize then
+        val sum = vals.sum()
+        try vals.div(sum) finally sum.close()
+      else vals.clone()
+    finally pair.close()
+  def shortconvPush(weights: Tensor, kernel: Int, dilation: Int, history: Tensor, channels: Int, x: Tensor): Tensor =
+    if channels <= 0 || kernel <= 0 || dilation <= 0 || weights.numel() != kernel.toLong * channels then throw new IllegalArgumentException("invalid ShortConv weights")
     checkFinite(weights); checkFinite(x)
-    if history.length%channels!=0 then throw new IllegalArgumentException("invalid ShortConv history")
-    val planes=Array.ofDim[Float](kernel,channels); var p=0
-    var tap=kernel-1; while tap>=0 do { var c=0; while c<channels do { planes(p)(c)=weights(c*kernel+tap); c+=1 }; p+=1; tap-=1 }
-    val sel=ArrayBuffer.empty[Array[Float]]; val histRows=history.length/channels; var pos=0
-    while pos<1+histRows && sel.size<kernel do { if pos==0 then sel+=x else { val r=pos-1; sel+=history.slice(r*channels,(r+1)*channels) }; pos+=dilation }
-    val o=new Array[Float](channels)
-    var i=0; while i<min(kernel,sel.size) do { val samp=sel(i); var c=0; while c<channels do { o(c)+=planes(i)(c)*samp(c); c+=1 }; i+=1 }
-    var c=0; while c<channels do { o(c)=o(c)*sigmoid(o(c)); c+=1 }
-    o
+    if history != null && history.numel() % channels != 0 then throw new IllegalArgumentException("invalid ShortConv history")
+    // weights[chan*K + tap] -> planes[p][c] with tap = K-1-p == flip(t) of [C,K]
+    val wv = weights.reshape(channels.toLong, kernel.toLong)
+    val planesT = try { val f = wv.flip(1L); try f.t() finally f.close() } finally wv.close()
+    try
+      val histRows = if history == null then 0L else history.numel() / channels
+      val rows = scala.collection.mutable.ArrayBuffer.empty[Tensor]
+      val selIdx = scala.collection.mutable.ArrayBuffer.empty[Long]
+      var p = 0
+      while p < kernel && (p == 0 || (p.toLong * dilation - 1) < histRows) do
+        selIdx += p.toLong * dilation; p += 1
+      val hist2 = if history == null || history.numel() == 0 then null else history.reshape(-1L, channels.toLong)
+      try
+        val all = if hist2 == null then x.reshape(1L, channels.toLong).clone() else Tensors.cat(Seq(x.reshape(1L, channels.toLong), hist2), 0L)
+        // NOTE: reshape views above are closed by cat-consumers via GC/root handles; keep explicit below.
+        try
+          val idx = Tensors.tensorOfLongs(selIdx.toArray)
+          try
+            val sel = all.index_select(0L, idx)
+            try
+              val pl = planesT.narrow(0L, 0L, selIdx.size.toLong)
+              try { val prod = pl.mul(sel); try { val s = prod.sum(0L); try torch.silu(s) finally s.close() } finally prod.close() }
+              finally pl.close()
+            finally sel.close()
+          finally idx.close()
+        finally all.close()
+      finally if hist2 != null then hist2.close()
+    finally planesT.close()
+
+  // ---- lookahead: token-id boundary (ids, not compute data) ----
   def lookaheadCounters(idsIn:Array[Int],digits:Array[Int],cap:Long):Array[Int] =
     if digits==null||digits.length!=10 then throw new IllegalArgumentException("invalid digit ids")
     if cap<0 then throw new IllegalArgumentException("invalid lookahead cap")
@@ -171,23 +244,47 @@ object Codecs:
         return work.drop(n).toArray
       len-=1
     Array.emptyIntArray
-  def moeReference(width:Int,hidden:Int,experts:Int,topK:Int,router:Array[Float],packed:Array[Byte],scales:Array[Float],input:Array[Float]):Array[Float] =
+
+  /** MoE reference on Tensors. `packed`/`scales` are the raw checkpoint
+    * boundary planes (MXINT4 nibbles + per-32 scales); they are unpacked once
+    * into weight Tensors and all math is tensor matmul/silu. */
+  def moeReference(width:Int,hidden:Int,experts:Int,topK:Int,router:Tensor,packed:Array[Byte],scales:Tensor,input:Tensor):Tensor =
     if width<=0||hidden<=0||experts<=0||topK<=0||topK>experts then throw new IllegalArgumentException(s"invalid MoE shape width=$width hidden=$hidden experts=$experts top_k=$topK")
     if width%32!=0||hidden%32!=0 then throw new IllegalArgumentException("width and hidden must be positive multiples of 32")
     val ml=width*hidden
-    if router.length!=experts*width then throw new IllegalArgumentException(s"router len ${router.length} != ${experts*width}")
+    if router.numel()!=experts.toLong*width then throw new IllegalArgumentException(s"router len ${router.numel()} != ${experts*width}")
     if packed.length!=experts*3*ml/2 then throw new IllegalArgumentException(s"packed len ${packed.length} != ${experts*3*ml/2}")
-    if scales.length!=experts*3*(ml/32) then throw new IllegalArgumentException(s"scales len ${scales.length} != ${experts*3*(ml/32)}")
-    if input.length!=width then throw new IllegalArgumentException(s"input len ${input.length} != width $width")
+    if scales.numel()!=experts.toLong*3*(ml/32) then throw new IllegalArgumentException(s"scales len ${scales.numel()} != ${experts*3*(ml/32)}")
+    if input.numel()!=width then throw new IllegalArgumentException(s"input len ${input.numel()} != width $width")
     checkFinite(router); checkFinite(scales); checkFinite(input)
-    val lg=Array.tabulate(experts){ e => var s=0f; var i=0; while i<width do { s+=router(e*width+i)*input(i); i+=1 }; s }
-    val order=(0 until experts).toArray.sortBy(e=>(-lg(e),e))
-    val sel=order.take(topK); val maxL=lg(sel(0)); val nums=sel.map(e=>exp((lg(e)-maxL).toDouble).toFloat); val den=nums.sum
-    def qdot(start:Int,x:Array[Float]):Float = { var sum=0f; var col=0; while col<x.length do { val idx=start+col; val b=packed(idx/2)&0xff; val nib=(b>>>(4*(idx%2)))&15; val w=(nib-8f)*scales(idx/32); sum+=w*x(col); col+=1 }; sum }
-    val out=new Array[Float](width)
-    for si <- sel.indices do
-      val e=sel(si); val rw=nums(si)/den; val gateBase=e*3*ml; val upBase=gateBase+ml; val downBase=upBase+ml
-      val active=new Array[Float](hidden)
-      var hh=0; while hh<hidden do { val g=qdot(gateBase+hh*width,input); val u=qdot(upBase+hh*width,input); val silu=g/(1f+exp(-g.toDouble).toFloat); active(hh)=silu*u; hh+=1 }
-      var row=0; while row<width do { out(row)+=rw*qdot(downBase+row*hidden,active); row+=1 }
-    checkFinite(out); out
+    val scaleArr = Tensors.toFloatArray(scales)
+    def dequant(startElem:Int, rows:Int, cols:Int): Tensor =
+      val out = new Array[Float](rows*cols)
+      var r=0; while r<rows do { var c=0; while c<cols do { val idx=startElem+r*cols+c; val b=packed(idx/2)&0xff; val nib=(b>>>(4*(idx%2)))&15; out(r*cols+c)=(nib-8f)*scaleArr(idx/32); c+=1 }; r+=1 }
+      val t = Tensors.tensorOfFloats(out); val v = t.reshape(rows.toLong, cols.toLong); t.close(); v
+    val rv = router.reshape(experts.toLong, width.toLong)
+    val logits = try rv.mv(input) finally rv.close()
+    try
+      val sel = routeTopkIds(logits, topK)
+      val selT = Tensors.tensorOfLongs(sel.map(_.toLong))
+      val selLogits = try logits.index_select(0L, selT) finally selT.close()
+      val selProbs0 = softmax(selLogits); selLogits.close()
+      val selProbs = Tensors.toFloatArray(selProbs0); selProbs0.close()
+      var out: Tensor = Tensors.zeros(Array(width.toLong), torch.ScalarType.Float, null)
+      var si = 0
+      while si < sel.length do
+        val e = sel(si); val rw = selProbs(si)
+        val gateBase = e * 3 * ml; val upBase = gateBase + ml; val downBase = upBase + ml
+        val gw = dequant(gateBase, hidden, width)
+        val uw = dequant(upBase, hidden, width)
+        val dw = dequant(downBase, width, hidden)
+        val g = gw.mv(input); gw.close()
+        val u = uw.mv(input); uw.close()
+        val sg = torch.silu(g); g.close()
+        val act = sg.mul(u); sg.close(); u.close()
+        val d = dw.mv(act); dw.close(); act.close()
+        val scaled = d.mul(new org.bytedeco.pytorch.Scalar(rw.toDouble)); d.close()
+        val no = out.add(scaled); out.close(); scaled.close(); out = no
+        si += 1
+      checkFinite(out); out
+    finally logits.close()

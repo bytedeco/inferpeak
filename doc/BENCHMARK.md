@@ -4,12 +4,12 @@
 
 ## 最终结果（PyTorch 2.16 修复 + 批量 KV decode 后）
 
-日志：`results/bench-216-100-chat.log`
+日志：`results/bench-216-100-tensor-fast.log`（Tensor 主导 + FastSafeLoader 重构后复测）；历史最佳 `results/bench-216-100-chat.log`
 
 ```text
-prompts_ok=100/100 total_ms=3393 prompt_tokens=1601 out_tokens_approx=3200
-throughput_out_tok_s=943.12
-throughput_total_tok_s=1414.97
+prompts_ok=100/100 total_ms=3385 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=945.35
+throughput_total_tok_s=1418.32
 avg_ms_per_prompt=33.9
 ALL_INFERPEAK_BENCH_PASS
 ```
@@ -23,7 +23,7 @@ ALL_INFERPEAK_BENCH_PASS
 | v1 | `model.generate(useCache=false)` 每步全序列重算 + 每条 2 次 `System.gc()+sleep` | 25.50 | 30.61 | 1567.7 | O(N²) 前缀复算（日志 bench-100-v1.log） |
 | v2 | 增量 KV cache 逐条 decode | 42.47 | 53.11 | 753.4 | 仍逐条、仍受 GC 同步拖累（bench-100-v2.log） |
 | 批量 KV | 全临时张量显式 close、批 20 decode | ~292（5条冒烟） | — | — | 证明硬件可达 300，但受 GC/OOM 限制未跑满 100 |
-| **最终** | PyTorch 2.16 + batched prefill + 共享 RoPE 表 + 单次批量 argmax + ChatML | **943.12** | **1414.97** | **33.9** | `results/bench-216-100-chat.log` |
+| **最终** | PyTorch 2.16 + batched prefill + 共享 RoPE 表 + 单次批量 argmax + ChatML | **945.35** | **1418.32** | **33.9** | `results/bench-216-100-tensor-fast.log` |
 
 关键杠杆排序：① 增量 KV（消 O(N²)） ② 批量摊薄权重读取（0.6B BF16 ≈1.2GB/步，batch=20 时约 20× 摊薄） ③ 消除热循环 GC/同步（显式 close + 一次 argmax D2H） ④ batched prefill（权重只读一遍）。
 
@@ -35,3 +35,11 @@ ALL_INFERPEAK_BENCH_PASS
 复现：`./scripts/run-bench.sh /home/muller/models/Qwen3-0.6B 32 100`
 
 发布前复验（`results/bench-216-100-final.log`，同机同口径）：`throughput_out_tok_s=695.80, throughput_total_tok_s=1043.92, avg_ms_per_prompt=46.0, ALL_INFERPEAK_BENCH_PASS`（机器负载波动区间约 696–946 tok/s）。
+
+
+## Tensor 主导 + Fast 加载复测（2026-12-25）
+
+- 计算 API 统一为 `org.bytedeco.pytorch.Tensor`（`Tensors.scala` 边界转换）；`Array[Float/Long/Byte]` 仅出现在序列化/分词边界。
+- safetensors 走 `FastSafeLoader`：多线程读、`copyOut=false`、零 JVM `byte[]` 拷贝、CPU 视图 `ZERO_COPY` 绑定后逐张量 H2D。注：FastSafeLoader 的 CUDA `from_blob` 视图是未注册的 host 指针（ATen `getDeviceFromPtr` 抛错），故 CUDA 路径为 CPU fast-load + 一次 H2D，仍是 fast 模式。
+- 复刻加速精髓（`Accel.scala`）：`FusedOps`（rms_norm/silu/cat 融合、QK-norm+RoPE rotate-half、单次 argmax）、`PagedKvCache`（块表+free list+CoW 前缀共享）、`PrefixCache`（16-token 内容哈希块、LRU）、`ExpertTierPlanner`（VRAM 预算 SLRU 放置）、`HardwareFit`（llmfit 式显存规划 + 24576-token slab chunked prefill）；量化按 batch 在 GEMV(decode)/GEMM(prefill) 间分发（`QuantMatrix.dispatchPlan`）。
+- parity：`results/parity-tensor-fast.log` → `ALL_INFERPEAK_PARITY_PASS`（含 hardwareFit/prefix/paged/expertTier/fusedRms 与 fast checkpoint 311 张量）。
