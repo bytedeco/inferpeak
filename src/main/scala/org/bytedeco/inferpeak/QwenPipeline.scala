@@ -33,6 +33,11 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
   var device: Device = new Device(torch.kCPU())
   var cudaAvailable: Boolean = false
   var fastLoadCount: Int = 0
+  // fused native state: initialized lazily ONCE per pipeline (INT8 quantize of
+  // all weights is ~hundreds of ms; doing it per prompt destroyed throughput).
+  var fusedReady: Boolean = false
+  var fusedInitDone: Boolean = false
+  var fusedHold: Array[Tensor] = Array.empty
 
   def open(): Unit =
     cudaAvailable =
@@ -227,6 +232,42 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     val cosT = buildTable(true)
     val sinT = buildTable(false)
 
+    // ---- fused INT8 single-stream path (inferrax/strata essence: ONE JNI
+    // call per token, INT8 GEMV). batchSize==1 only; batched path unchanged.
+    try
+      val firstInit = !fusedInitDone
+      fusedInitDone = true
+      val noBias = qB.forall(_ == null) && kB.forall(_ == null) && vB.forall(_ == null) &&
+        oB.forall(_ == null) && gateB.forall(_ == null) && upB.forall(_ == null) && downB.forall(_ == null)
+      val dtName = try embedW.scalar_type().toString catch case _: Throwable => ""
+      val bf16ok = dtName.contains("BFloat")
+      if firstInit && cudaAvailable && batchSize == 1 && headDim == 128 && noBias && bf16ok && embedW.is_cuda() && FusedNative.available then
+        def cptr(t: Tensor): Long =
+          val c = t.contiguous()
+          if c != t then fusedHold = fusedHold :+ c
+          val pp = c.asInstanceOf[org.bytedeco.pytorch.TensorBase].data_ptr()
+          try pp.address() finally pp.close()
+        val cap0 = math.max(64, capGlobal)
+        val inter = layersList.get(0).mlp.gate_proj.weight().size(0).toInt
+        val vocab = embedW.size(0).toInt
+        val ptrs = new Array[Long](2 + 11 * nLayers)
+        ptrs(0) = cptr(embedW); ptrs(1) = cptr(finalNormW)
+        var li3 = 0
+        while li3 < nLayers do
+          val lay = layersList.get(li3); val base = 2 + li3 * 11
+          ptrs(base) = cptr(inNormW(li3)); ptrs(base + 1) = cptr(postNormW(li3))
+          ptrs(base + 2) = cptr(qNormW(li3)); ptrs(base + 3) = cptr(kNormW(li3))
+          ptrs(base + 4) = cptr(lay.self_attn.q_proj.weight()); ptrs(base + 5) = cptr(lay.self_attn.k_proj.weight())
+          ptrs(base + 6) = cptr(lay.self_attn.v_proj.weight()); ptrs(base + 7) = cptr(lay.self_attn.o_proj.weight())
+          ptrs(base + 8) = cptr(lay.mlp.gate_proj.weight()); ptrs(base + 9) = cptr(lay.mlp.up_proj.weight())
+          ptrs(base + 10) = cptr(lay.mlp.down_proj.weight())
+          li3 += 1
+        val rc = FusedNative.init(ptrs, nLayers, hidden, inter, nHeads, nKv, headDim, vocab, eps.toFloat, theta, cap0, true)
+        fusedReady = rc == 0
+        println(s"[fused] nativeInit rc=$rc ready=$fusedReady L=$nLayers H=$hidden I=$inter NH=$nHeads NK=$nKv D=$headDim V=$vocab cap=$cap0 dt=$dtName")
+      else if firstInit then println(s"[fused] disabled cuda=$cudaAvailable batch=$batchSize headDim=$headDim noBias=$noBias bf16=$bf16ok")
+    catch case t: Throwable => { println(s"[fused] init failed, torch path used: $t"); fusedReady = false }
+
     def ropeTables(pos: Array[Long], B: Int, T: Int): (Tensor, Tensor) =
       val idxHost = new Array[Long](B * T)
       var b = 0
@@ -328,113 +369,192 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
       while chunkStart < prompts.length do
         val chunk = prompts.slice(chunkStart, math.min(prompts.length, chunkStart + batchSize))
         val B = chunk.length
-        val promptIdsList = chunk.map(s => encode(s)).toList
-        val promptLens = promptIdsList.map(_.length).toArray
-        val maxPrompt = if promptLens.isEmpty then 0 else promptLens.max
-        val cap = maxPrompt + maxNew + 4
-        def newBuf(): Array[Tensor] =
-          val opts = new org.bytedeco.pytorch.TensorOptions(sampleDt).device(new org.bytedeco.pytorch.DeviceOptional(device))
-          Array.tabulate(nLayers)(_ => torch.zeros(Array[Long](B.toLong, nKv.toLong, cap.toLong, headDim.toLong), opts))
-        val bufK = newBuf(); val bufV = newBuf()
-        val generated = Array.tabulate(B)(b => scala.collection.mutable.ArrayBuffer.empty[Int])
-        val finished = Array.fill(B)(false)
-        val current = new Array[Long](B)
-        try
-          // --- Batched prefill: right-pad prompts, one pass over weights for whole chunk ---
-          val cosP = ropeTables(Array.fill(B)(0L), B, maxPrompt)
-          // 2D causal+padding mask [B,1,maxP,maxP] float
-          val pfMask: Tensor =
-            val optsL = new org.bytedeco.pytorch.TensorOptions(torch.ScalarType.Long).device(new org.bytedeco.pytorch.DeviceOptional(device))
-            val ar = torch.arange(new org.bytedeco.pytorch.Scalar(maxPrompt.toLong), optsL)
-            val col = ar.view(1L, 1L, 1L, maxPrompt.toLong)
-            val row = ar.view(1L, 1L, maxPrompt.toLong, 1L)
-            val lensT0 = flatIds(promptLens.map(_.toLong))
-            val lensT = lensT0.view(B.toLong, 1L, 1L, 1L)
-            val causal = col.le(row)
-            val inLen = col.lt(lensT)
-            val allowed = causal.logical_and(inLen)
-            val notAllowed = allowed.logical_not()
-            val mopts = new org.bytedeco.pytorch.TensorOptions(sampleDt).device(new org.bytedeco.pytorch.DeviceOptional(device))
-            val m = torch.zeros(Array[Long](B.toLong, 1L, maxPrompt.toLong, maxPrompt.toLong), mopts).masked_fill(notAllowed, new org.bytedeco.pytorch.Scalar(-1e9f))
-            closeQ(ar); closeQ(col); closeQ(row); closeQ(lensT0); closeQ(lensT); closeQ(causal); closeQ(inLen); closeQ(allowed); closeQ(notAllowed)
-            m
+        val ids0 = encode(chunk(0))
+        if fusedReady && B == 1 && ids0.nonEmpty then
+          val capN = ids0.length + maxNew + 4
+          if FusedNative.resizeKV(capN) != 0 then throw new IllegalStateException("[fused] resizeKV failed")
+          var posN = 0
+          var curN = ids0(0)
+          val genN = scala.collection.mutable.ArrayBuffer.empty[Int]
+          var finN = false
+          var stepFailN = false
+          val firstP = FusedNative.prefill(ids0)
+          if firstP >= 0 then
+            if maxNew > 0 then
+              genN += firstP
+              curN = firstP
+              posN = ids0.length
+              if eosSet.contains(firstP) then finN = true
+              while genN.length < maxNew && !finN && !stepFailN do
+                val nn2 = FusedNative.step(curN, posN)
+                if nn2 < 0 then stepFailN = true
+                else
+                  genN += nn2
+                  curN = nn2
+                  posN += 1
+                  if eosSet.contains(nn2) then finN = true
+          else
+            println("[fused] batched prefill failed rc=" + firstP + ", falling back to per-token prefill")
+            while posN < ids0.length - 1 && !stepFailN do
+              if FusedNative.stepBare(ids0(posN), posN) < 0 then stepFailN = true
+              posN += 1
+            if !stepFailN && maxNew > 0 then
+              val firstN = FusedNative.step(ids0(ids0.length - 1), ids0.length - 1)
+              if firstN < 0 then stepFailN = true
+              else
+                genN += firstN
+                curN = firstN
+                posN = ids0.length
+                if eosSet.contains(firstN) then finN = true
+                while genN.length < maxNew && !finN && !stepFailN do
+                  val nn2 = FusedNative.step(curN, posN)
+                  if nn2 < 0 then stepFailN = true
+                  else
+                    genN += nn2
+                    curN = nn2
+                    posN += 1
+                    if eosSet.contains(nn2) then finN = true
+          if stepFailN then throw new IllegalStateException("[fused] native step failed")
+          val arrN = genN.toArray
+          if sys.env.get("INFERPEAK_FUSED_DEBUG").isDefined then println(s"[fuseddbg] promptIds=${ids0.take(8).mkString(",")} gen=${arrN.take(16).mkString(",")}")
+          allGen += arrN.length; allPrompt += ids0.length
+          allAnswers += (if arrN.isEmpty then "" else decode(arrN))
+          chunkStart += B
+        else
+          val promptIdsList = chunk.map(s => encode(s)).toList
+          val promptLens = promptIdsList.map(_.length).toArray
+          val maxPrompt = if promptLens.isEmpty then 0 else promptLens.max
+          val cap = maxPrompt + maxNew + 4
+          def newBuf(): Array[Tensor] =
+            val opts = new org.bytedeco.pytorch.TensorOptions(sampleDt).device(new org.bytedeco.pytorch.DeviceOptional(device))
+            Array.tabulate(nLayers)(_ => torch.zeros(Array[Long](B.toLong, nKv.toLong, cap.toLong, headDim.toLong), opts))
+          val bufK = newBuf(); val bufV = newBuf()
+          val generated = Array.tabulate(B)(b => scala.collection.mutable.ArrayBuffer.empty[Int])
+          val finished = Array.fill(B)(false)
+          val current = new Array[Long](B)
           try
-            val padHost = new Array[Long](B * maxPrompt)
-            var pb = 0
-            while pb < B do
-              var pt2 = 0
-              while pt2 < maxPrompt do
-                padHost(pb * maxPrompt + pt2) = if pt2 < promptLens(pb) then promptIdsList(pb)(pt2).toLong else 151645L
-                pt2 += 1
-              pb += 1
-            var x = embed(padHost, B, maxPrompt)
-            var li = 0
-            while li < nLayers do
-              val out = layerForward(x, li, Array.fill(B)(0L), bufK(li), bufV(li), pfMask, prefill = true, cosP._1, cosP._2)
-              closeQ(x); x = out
-              li += 1
-            val logits = lmLogits(x, B, maxPrompt); closeQ(x)
-            val firsts = argmaxBatch(logits, promptLens.map(_ - 1))
-            closeQ(logits)
-            var b = 0
-            while b < B do
-              generated(b) += firsts(b)
-              current(b) = firsts(b).toLong
-              if eosSet.contains(firsts(b)) then finished(b) = true
-              b += 1
-          finally
-            closeQ(pfMask); closeQ(cosP._1); closeQ(cosP._2)
-          val pastLens = promptLens.clone()
-          var step = 1
-          while step < maxNew && !finished.forall(z => z) do
-            val totalNow = pastLens.max + 1
-            val uniform = pastLens.forall(_ == pastLens(0))
-            var mask: Tensor = null
-            if !uniform then
-              val colOpts = new org.bytedeco.pytorch.TensorOptions(torch.ScalarType.Long).device(new org.bytedeco.pytorch.DeviceOptional(device))
-              val col0 = torch.arange(new org.bytedeco.pytorch.Scalar(totalNow.toLong), colOpts)
-              val col = col0.view(1L, 1L, 1L, totalNow.toLong); closeQ(col0)
-              val plHost = pastLens.map(_.toLong + 1L)
-              val plT0 = flatIds(plHost)
-              val plT = plT0.view(B.toLong, 1L, 1L, 1L)
-              val allowed = col.le(plT)
+            // --- Batched prefill: right-pad prompts, one pass over weights for whole chunk ---
+            val cosP = ropeTables(Array.fill(B)(0L), B, maxPrompt)
+            // 2D causal+padding mask [B,1,maxP,maxP] float
+            val pfMask: Tensor =
+              val optsL = new org.bytedeco.pytorch.TensorOptions(torch.ScalarType.Long).device(new org.bytedeco.pytorch.DeviceOptional(device))
+              val ar = torch.arange(new org.bytedeco.pytorch.Scalar(maxPrompt.toLong), optsL)
+              val col = ar.view(1L, 1L, 1L, maxPrompt.toLong)
+              val row = ar.view(1L, 1L, maxPrompt.toLong, 1L)
+              val lensT0 = flatIds(promptLens.map(_.toLong))
+              val lensT = lensT0.view(B.toLong, 1L, 1L, 1L)
+              val causal = col.le(row)
+              val inLen = col.lt(lensT)
+              val allowed = causal.logical_and(inLen)
               val notAllowed = allowed.logical_not()
               val mopts = new org.bytedeco.pytorch.TensorOptions(sampleDt).device(new org.bytedeco.pytorch.DeviceOptional(device))
-              mask = torch.zeros(Array[Long](B.toLong, 1L, 1L, totalNow.toLong), mopts).masked_fill(notAllowed, new org.bytedeco.pytorch.Scalar(-1e9f))
-              closeQ(col); closeQ(plT0); closeQ(plT); closeQ(allowed); closeQ(notAllowed)
-            val cosStep = ropeTables(pastLens.map(_.toLong), B, 1)
+              val m = torch.zeros(Array[Long](B.toLong, 1L, maxPrompt.toLong, maxPrompt.toLong), mopts).masked_fill(notAllowed, new org.bytedeco.pytorch.Scalar(-1e9f))
+              closeQ(ar); closeQ(col); closeQ(row); closeQ(lensT0); closeQ(lensT); closeQ(causal); closeQ(inLen); closeQ(allowed); closeQ(notAllowed)
+              m
             try
-              var x = embed(current.clone(), B, 1)
+              val padHost = new Array[Long](B * maxPrompt)
+              var pb = 0
+              while pb < B do
+                var pt2 = 0
+                while pt2 < maxPrompt do
+                  padHost(pb * maxPrompt + pt2) = if pt2 < promptLens(pb) then promptIdsList(pb)(pt2).toLong else 151645L
+                  pt2 += 1
+                pb += 1
+              var x = embed(padHost, B, maxPrompt)
               var li = 0
               while li < nLayers do
-                val out = layerForward(x, li, pastLens.map(_.toLong), bufK(li), bufV(li), mask, prefill = false, cosStep._1, cosStep._2)
+                val out = layerForward(x, li, Array.fill(B)(0L), bufK(li), bufV(li), pfMask, prefill = true, cosP._1, cosP._2)
                 closeQ(x); x = out
                 li += 1
-              val logits = lmLogits(x, B, 1); closeQ(x)
-              val nxts = argmaxBatch(logits, Array.fill(B)(0))
+              val logits = lmLogits(x, B, maxPrompt); closeQ(x)
+              val firsts = argmaxBatch(logits, promptLens.map(_ - 1))
               closeQ(logits)
+              var b = 0
+              while b < B do
+                generated(b) += firsts(b)
+                current(b) = firsts(b).toLong
+                if eosSet.contains(firsts(b)) then finished(b) = true
+                b += 1
+            finally
+              closeQ(pfMask); closeQ(cosP._1); closeQ(cosP._2)
+            var fusedChunkOk = false
+            if fusedReady && B == 1 then
+              try
+                val rrc = FusedNative.resizeKV(cap)
+                if rrc == 0 then
+                  val kp = new Array[Long](nLayers); val vp = new Array[Long](nLayers)
+                  var li2 = 0
+                  while li2 < nLayers do
+                    val kc = bufK(li2).select(0L, 0L); val vc = bufV(li2).select(0L, 0L)
+                    fusedHold = fusedHold ++ Array(kc, vc)
+                    kp(li2) = kc.asInstanceOf[org.bytedeco.pytorch.TensorBase].data_ptr().address()
+                    vp(li2) = vc.asInstanceOf[org.bytedeco.pytorch.TensorBase].data_ptr().address()
+                    li2 += 1
+                  fusedChunkOk = FusedNative.importKV(kp, vp, nKv * cap * headDim) == 0
+                  if fusedChunkOk then println("[fused] KV imported, native decode engaged")
+                  else println("[fused] KV import failed, torch decode used")
+              catch case t: Throwable => { println(s"[fused] KV import failed: $t"); fusedChunkOk = false }
+            val pastLens = promptLens.clone()
+            var step = 1
+            if fusedChunkOk then
+              while step < maxNew && !finished(0) do
+                val nxt = FusedNative.step(current(0).toInt, pastLens(0))
+                if nxt < 0 then { println(s"[fused] nativeStep failed rc=$nxt after $step steps"); step = maxNew }
+                else
+                  generated(0) += nxt
+                  if eosSet.contains(nxt) then finished(0) = true
+                  current(0) = nxt.toLong
+                  pastLens(0) += 1
+                  step += 1
+            while step < maxNew && !finished.forall(z => z) do
+              val totalNow = pastLens.max + 1
+              val uniform = pastLens.forall(_ == pastLens(0))
+              var mask: Tensor = null
+              if !uniform then
+                val colOpts = new org.bytedeco.pytorch.TensorOptions(torch.ScalarType.Long).device(new org.bytedeco.pytorch.DeviceOptional(device))
+                val col0 = torch.arange(new org.bytedeco.pytorch.Scalar(totalNow.toLong), colOpts)
+                val col = col0.view(1L, 1L, 1L, totalNow.toLong); closeQ(col0)
+                val plHost = pastLens.map(_.toLong + 1L)
+                val plT0 = flatIds(plHost)
+                val plT = plT0.view(B.toLong, 1L, 1L, 1L)
+                val allowed = col.le(plT)
+                val notAllowed = allowed.logical_not()
+                val mopts = new org.bytedeco.pytorch.TensorOptions(sampleDt).device(new org.bytedeco.pytorch.DeviceOptional(device))
+                mask = torch.zeros(Array[Long](B.toLong, 1L, 1L, totalNow.toLong), mopts).masked_fill(notAllowed, new org.bytedeco.pytorch.Scalar(-1e9f))
+                closeQ(col); closeQ(plT0); closeQ(plT); closeQ(allowed); closeQ(notAllowed)
+              val cosStep = ropeTables(pastLens.map(_.toLong), B, 1)
+              try
+                var x = embed(current.clone(), B, 1)
+                var li = 0
+                while li < nLayers do
+                  val out = layerForward(x, li, pastLens.map(_.toLong), bufK(li), bufV(li), mask, prefill = false, cosStep._1, cosStep._2)
+                  closeQ(x); x = out
+                  li += 1
+                val logits = lmLogits(x, B, 1); closeQ(x)
+                val nxts = argmaxBatch(logits, Array.fill(B)(0))
+                closeQ(logits)
+                var bb = 0
+                while bb < B do
+                  val nxt = nxts(bb)
+                  if !finished(bb) then
+                    generated(bb) += nxt
+                    if eosSet.contains(nxt) then finished(bb) = true
+                  current(bb) = if finished(bb) then 151645L else nxt.toLong
+                  bb += 1
+              finally closeQ(mask); closeQ(cosStep._1); closeQ(cosStep._2)
               var bb = 0
-              while bb < B do
-                val nxt = nxts(bb)
-                if !finished(bb) then
-                  generated(bb) += nxt
-                  if eosSet.contains(nxt) then finished(bb) = true
-                current(bb) = if finished(bb) then 151645L else nxt.toLong
-                bb += 1
-            finally closeQ(mask); closeQ(cosStep._1); closeQ(cosStep._2)
-            var bb = 0
-            while bb < B do { pastLens(bb) += 1; bb += 1 }
-            step += 1
-        finally
-          bufK.foreach(closeQ); bufV.foreach(closeQ)
-          reclaimChunk()
-        var b = 0
-        while b < B do
-          val ids = generated(b).toArray
-          allGen += ids.length; allPrompt += promptLens(b)
-          allAnswers += (if ids.isEmpty then "" else decode(ids))
-          b += 1
-        chunkStart += B
+              while bb < B do { pastLens(bb) += 1; bb += 1 }
+              step += 1
+          finally
+            bufK.foreach(closeQ); bufV.foreach(closeQ)
+            reclaimChunk()
+          var b = 0
+          while b < B do
+            val ids = generated(b).toArray
+            allGen += ids.length; allPrompt += promptLens(b)
+            allAnswers += (if ids.isEmpty then "" else decode(ids))
+            b += 1
+          chunkStart += B
     finally
       closeQ(cosT); closeQ(sinT)
       g.close()
@@ -456,6 +576,7 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     try torch.emptyCache() catch case _: Throwable => ()
 
   override def close(): Unit =
+    try FusedNative.free() catch case _: Throwable => ()
     try if fastTok != null then fastTok.close() catch case _: Throwable => ()
     try if nativeTok != null then nativeTok.close() catch case _: Throwable => ()
     try if model != null then model.close() catch case _: Throwable => ()

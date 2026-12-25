@@ -135,5 +135,4 @@ REPLICA_MANIFEST.md                         inferrax Rust 模块 -> Scala 文件
 ## License
 
 MIT（见 `LICENSE`）
-
-> **Dual-caliber note (honest numbers):** the ~989 tok/s figure for Qwen3-0.6B is **batch=20 aggregate throughput**, not single-stream speed. Single-stream (batch=1): Qwen3-0.6B **106.79 out tok/s**, Qwen3-VL-2B text-only **57.35 out tok/s** (100 real Chinese prompts, maxNew=32, RTX 4060 Laptop). Batch=20 aggregate: 988.88 / 759.37. Logs: `results/bench-real-*.log`; see `doc/BENCHMARK.md`. VL text-only output is currently garbled (mRoPE not yet handled) — its speed reflects compute throughput only.
+> **双口径说明（真实数字）：** ~989 tok/s（0.6B）是 **batch=20 聚合吞吐**，不是单流速度。单流（batch=1，融合原生引擎 `libinferpeak_fused.so`）：Qwen3-0.6B **274.11 out tok/s**（total 411.26，116.7 ms/条，输出为正常 `<think>` 中文），Qwen3-VL-2B 文本-only 108.06 out tok/s（输出仍乱码——mRoPE 未处理，速度仅反映计算吞吐）。PyTorch eager 单流基线为 106.79 / 57.35。batch=20 聚合：988.88 / 759.37。日志：`results/bench-fusedW-*.log`、`results/bench-real-*.log`；见 `doc/BENCHMARK.md`。

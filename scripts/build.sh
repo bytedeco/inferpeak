@@ -8,4 +8,5 @@ CP="$M2/org/bytedeco/tokenizers/0.22.1-1.5.14/tokenizers-0.22.1-1.5.14.jar:$M2/o
 echo "$CP" > target/cp.txt
 find src/main/scala -name "*.scala" > target/srcs.txt
 scalac -classpath "$CP" -d target/classes @target/srcs.txt
+./scripts/build-native.sh || echo "[build] native fused lib skipped (nvcc unavailable)"
 echo BUILD_OK

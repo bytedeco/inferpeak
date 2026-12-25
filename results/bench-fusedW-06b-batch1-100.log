@@ -1,0 +1,45 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-0.6B maxNew=32 n=100 batch=1 (batch=1: single-stream tok/s; batch>1: aggregate throughput) ==
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.gc_count_getter_t
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors-fast] tensors=311
+[safetensors-fast] lm_head.weight dtype=BF16 shape=[151936,1024]
+[safetensors-fast] model.embed_tokens.weight dtype=BF16 shape=[151936,1024]
+[safetensors-fast] model.layers.0.input_layernorm.weight dtype=BF16 shape=[1024]
+[safetensors-fast] model.layers.0.mlp.down_proj.weight dtype=BF16 shape=[1024,3072]
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=311, missing=0, unexpected=0, shapeMismatch=0, rebound=311, copied=0} device=org.bytedeco.pytorch.Device[address=0x7024e9da9f80,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x7024e9da9f80,deallocatorAddress=0x70361642e720]] cuda=true fastTensors=311
+[cfg] type=QWEN3 hidden=1024 layers=28 heads=16 kv=8 headDim=128 theta=1000000 eps=1.0E-6 tie=true vocab=151936 interm=3072 mrope=false section=None
+[fused] libinferpeak_fused.so loaded
+[fused] init L=28 H=1024 I=3072 NH=16 NK=8 V=151936 cap=64 quant=1 ok=1 err=no error
+[fused] nativeInit rc=0 ready=true L=28 H=1024 I=3072 NH=16 NK=8 D=128 V=151936 cap=64 dt=BFloat16
+[fused] CUDA graph captured doHead=1 cap=64
+GEN ms=176 promptTok=14 outTok=8
+WARMUP: <think>
+好的，用户让我简单介绍一下
+[  1] chunkMs=117 promptTok=14 outTok=32 ans=<think>
+好的，用户让我用一句话介绍自己。首先，我需要确定用户的需求是什么。他们可能是在测试我的回答能力，或者想了解我的
+[  2] chunkMs=125 promptTok=17 outTok=32 ans=<think>
+好的，用户问的是中国的首都是哪里，为什么叫北京。首先，我需要确认中国的首都确实是北京。根据我的知识，北京确实是
+[  3] chunkMs=124 promptTok=17 outTok=32 ans=<think>
+嗯，用户让我解释什么是人工智能，用通俗的语言。首先，我需要确保自己理解用户的需求。他们可能对AI不太熟悉，所以
+[fused] CUDA graph captured doHead=1 cap=68
+[ 20] chunkMs=124 promptTok=18 outTok=32 ans=<think>
+好的，用户问如何保持健康的生活习惯，需要列出五条。首先，我得确定健康习惯的常见方面。可能包括饮食、
+[ 40] chunkMs=132 promptTok=31 outTok=32 ans=<think>
+好的，我现在要解决的问题是把数字5、2、9、1、7按从小到大的顺序排列。首先，我需要确认
+[ 60] chunkMs=124 promptTok=18 outTok=32 ans=<think>
+好的，用户让我列出五种常见的编程语言及其用途。首先，我需要确定用户的需求是什么。他们可能是在学习编程，或者需要
+[ 80] chunkMs=112 promptTok=14 outTok=32 ans=<think>
+嗯，用户问为什么天空是蓝色的。这个问题看起来挺基础的，但可能需要从多个角度来解释。首先，我得回忆
+[100] chunkMs=126 promptTok=22 outTok=32 ans=<think>
+好的，用户让我用一句话总结回答的要点，并给出三个关键词。首先，我需要仔细阅读用户提供的回答内容，确保理解其中的关键
+== INFERPEAK BENCH RESULT ==
+prompts_ok=100/100 total_ms=11674 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=274.11
+throughput_total_tok_s=411.26
+avg_ms_per_prompt=116.7
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

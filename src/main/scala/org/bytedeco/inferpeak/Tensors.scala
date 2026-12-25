@@ -168,12 +168,21 @@ object Tensors:
       try
         val keptKeys = { val ks = new java.util.ArrayList[String](); val it0 = loader.entries().keySet().iterator(); while it0.hasNext do { val k = it0.next(); if keep(k) then ks.add(k) }; ks }
         try
-          // loadAll is the well-tested path for <2GB shards; load(keptKeys)
-          // bulk path returned corrupted views in smoke tests, so only use
-          // it (per-tensor fallback below) for large shards that overflow.
-          val loaded = if java.nio.file.Files.size(shard) < 1900000000L then loader.loadAll() else loader.load(keptKeys)
-          val it = loaded.entrySet().iterator()
-          while it.hasNext do { val e = it.next(); putOne(e.getKey, e.getValue) }
+          // <2GB: loadAll bulk path. >=1.9GB: FastSafeLoader bulk views overflow
+          // the signed-int ByteBuffer limit and silently corrupt tensors, so go
+          // straight to per-tensor SafeOpen (mmap, one H2D copy per tensor).
+          if java.nio.file.Files.size(shard) >= 1900000000L then
+            val so = SafeTensors.safeOpen(shard)
+            try
+              var i = 0
+              while i < keptKeys.size() do
+                putOne(keptKeys.get(i), so.getTensor(keptKeys.get(i)))
+                i += 1
+            finally so.close()
+          else
+            val loaded = loader.loadAll()
+            val it = loaded.entrySet().iterator()
+            while it.hasNext do { val e = it.next(); if keep(e.getKey) then putOne(e.getKey, e.getValue) }
         catch
           case err: Throwable =>
             println(s"[safetensors-fast] bulk load failed (${err.getClass.getSimpleName}: ${err.getMessage}), per-tensor fallback on $shard")

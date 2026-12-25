@@ -137,5 +137,4 @@ Build details and troubleshooting (duplicate fallback registration, truncated ja
 ## License
 
 MIT (see `LICENSE`)
-
-> **Dual-caliber note (honest numbers):** the ~989 tok/s figure for Qwen3-0.6B is **batch=20 aggregate throughput**, not single-stream speed. Single-stream (batch=1): Qwen3-0.6B **106.79 out tok/s**, Qwen3-VL-2B text-only **57.35 out tok/s** (100 real Chinese prompts, maxNew=32, RTX 4060 Laptop). Batch=20 aggregate: 988.88 / 759.37. Logs: `results/bench-real-*.log`; see `doc/BENCHMARK.md`. VL text-only output is currently garbled (mRoPE not yet handled) — its speed reflects compute throughput only.
+> **Dual-caliber note (honest numbers):** ~989 tok/s (0.6B) is **batch=20 aggregate throughput**, not single-stream. Single-stream (batch=1, fused native engine `libinferpeak_fused.so`): Qwen3-0.6B **274.11 out tok/s** (411.26 total, 116.7 ms/prompt, coherent `<think>` Chinese output), Qwen3-VL-2B text-only 108.06 out tok/s (output still garbled — mRoPE not yet handled; speed reflects compute throughput only). PyTorch eager single-stream baseline was 106.79 / 57.35. Batch=20 aggregate: 988.88 / 759.37. Logs: `results/bench-fusedW-*.log`, `results/bench-real-*.log`; see `doc/BENCHMARK.md`.

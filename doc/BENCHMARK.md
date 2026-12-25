@@ -44,15 +44,27 @@ ALL_INFERPEAK_BENCH_PASS
 - 复刻加速精髓（`Accel.scala`）：`FusedOps`（rms_norm/silu/cat 融合、QK-norm+RoPE rotate-half、单次 argmax）、`PagedKvCache`（块表+free list+CoW 前缀共享）、`PrefixCache`（16-token 内容哈希块、LRU）、`ExpertTierPlanner`（VRAM 预算 SLRU 放置）、`HardwareFit`（llmfit 式显存规划 + 24576-token slab chunked prefill）；量化按 batch 在 GEMV(decode)/GEMM(prefill) 间分发（`QuantMatrix.dispatchPlan`）。
 - parity：`results/parity-tensor-fast.log` → `ALL_INFERPEAK_PARITY_PASS`（含 hardwareFit/prefix/paged/expertTier/fusedRms 与 fast checkpoint 311 张量）。
 
+## 单流融合引擎复测（2026-12-25，RTX 4060 Laptop，100条中文，maxNew=32，batch=1）
+
+新单流引擎 `libinferpeak_fused.so`（`src/main/native/fused_decode.cu`）：INT8 行量化 GEMV（`int4` 向量化加载）、整层 C++ 融合 decode（RMSNorm 残差融合、QK-norm+RoPE 融合写 KV、warp-per-head 注意力、SwiGLU 融合）、CUDA Graph 捕获 decode、权重驻留（weight-stationary TT-tile）GEMM 批量 prefill。单步只发一次 JNI 调用。
+
+| 模型 | batch | 口径 | out tok/s | total tok/s | avg ms/条 | 日志 |
+|---|---|---:|---:|---:|---:|---|
+| Qwen3-0.6B | 1 | 单流真实速度 | **274.11** | 411.26 | 116.7 | `results/bench-fusedW-06b-batch1-100.log` |
+| Qwen3-VL-2B 文本-only | 1 | 单流（计算量口径，输出仍乱码） | 108.06 | 162.13 | 296.1 | `results/bench-fusedW-vl2b-batch1-100.log` |
+
+- 0.6B 从 PyTorch eager 单流 106.79 → 融合引擎 274.11 tok/s（2.57×），输出为正常 `<think>` 中文对话，贪心逐 token 与 eager 一致。
+- VL-2B 文本-only 输出仍为乱码（mRoPE 未处理），速度仅反映同等计算量吞吐，不代表可用质量。详见下方双口径表。
+
 ## 双口径真实复测（2026-12-25，RTX 4060 Laptop 8GB，100条中文，maxNew=32）
 
 > 重要口径修正：此前 945 tok/s 是 **batch=20 聚合吞吐**（20条并行摊薄权重读取），不是单条速度。batch=1 单流速度见下表，禁止混用。
 
 | 模型 | batch | 口径 | out tok/s | total tok/s | avg ms/条 | 日志 |
 |---|---:|---|---:|---:|---:|---|
-| Qwen3-0.6B | 1 | 单流真实速度 | **106.79** | 160.21 | 299.7 | `results/bench-real-qwen3-06b-b1-100.log` |
+| Qwen3-0.6B | 1 | 单流真实速度（PyTorch eager，已被融合引擎 274.11 取代） | 106.79 | 160.21 | 299.7 | `results/bench-real-qwen3-06b-b1-100.log` |
 | Qwen3-0.6B | 20 | 聚合吞吐 | 988.88 | 1483.62 | 32.4 | `results/bench-real-qwen3-06b-b20-100.log` |
-| Qwen3-VL-2B 文本-only | 1 | 单流真实速度 | **57.35** | 86.04 | 558.0 | `results/bench-real-qwen3vl-2b-b1-100.log` |
+| Qwen3-VL-2B 文本-only | 1 | 单流真实速度（PyTorch eager，已被融合引擎 108.06 取代） | 57.35 | 86.04 | 558.0 | `results/bench-real-qwen3vl-2b-b1-100.log` |
 | Qwen3-VL-2B 文本-only | 20 | 聚合吞吐 | 759.37 | 1139.30 | 42.1 | `results/bench-real-qwen3vl-2b-b20-100.log` |
 
 - 本地实际只有 Qwen3-0.6B 与 Qwen3-VL-2B-Instruct 两个 LLM 权重（无 Qwen3.5 LLM；Wan2.2 为视频模型，未测）。VL 以文本-only 模式压测：`model.language_model.*` 重映射到 Qwen3 文本模块、跳过视觉塔，310 张量全部绑定（missing=0）。
