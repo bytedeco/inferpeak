@@ -270,40 +270,46 @@ object PromptMultimodal:
   def build(promptLen: Int, spansIn: Array[ImageSpan], mergeSize: Int, section: Array[Int], interleaved: Boolean, rotaryPairs: Int): PromptMultimodal =
     buildStatic(promptLen, spansIn, mergeSize, Vision.mropeAxisBitsTensor(section, interleaved, rotaryPairs))
 
-  /** Build from a precomputed axis-bits tensor [2] (ownership transferred). */
+  /** Build from a precomputed axis-bits tensor [2] (ownership transferred).
+    * Positions are computed host-side into a Long array and materialized as
+    * one int64 tensor: the previous arange/repeat_interleave/stack/cat chain
+    * silently produced BF16 positions on this JavaCPP build (default-dtype
+    * pollution), corrupting every mRoPE angle downstream. */
   def buildStatic(promptLen: Int, spansIn: Array[ImageSpan], mergeSize: Int, axis: Tensor): PromptMultimodal =
     if spansIn.length == 0 then
       PromptMultimodal(Tensors.zeros(Array(0L, 3L), ScalarType.Long, null), 0, axis, spansIn)
     else
       val spans = spansIn.sortBy(_.start)
       val merge = math.max(1, mergeSize)
-      val segments = scala.collection.mutable.ArrayBuffer.empty[Tensor]
+      val pos = new Array[Long](promptLen * 3)
       var st = 0; var cur = 0L
-      def textSeg(len: Long): Unit =
-        if len > 0 then
-          val a = Tensors.arangeLong(len)
-          try
-            val shifted = a.add(new Scalar(cur.toDouble)); a.close()
-            val cols = Tensors.stack(Seq(shifted, shifted.clone(), shifted.clone()), 1L)
-            shifted.close(); segments += cols
-          finally {}
-          cur += len
+      def textSeg(len: Int): Unit =
+        var k = 0
+        while k < len do
+          val v = cur + k; val o = (st + k) * 3
+          pos(o) = v; pos(o + 1) = v; pos(o + 2) = v
+          k += 1
+        cur += len; st += len
       for sp <- spans do
-        textSeg(math.max(0, sp.start - st).toLong)
-        val lt = math.max(1, sp.gridThw(0)).toLong
-        val lh = math.max(1, sp.gridThw(1) / merge).toLong
-        val lw = math.max(1, sp.gridThw(2) / merge).toLong
-        val seg = gridSegment(cur, lt, lh, lw)
-        segments += seg
+        textSeg(math.max(0, sp.start - st))
+        val lt = math.max(1, sp.gridThw(0)); val lh = math.max(1, sp.gridThw(1) / merge); val lw = math.max(1, sp.gridThw(2) / merge)
+        var f = 0
+        while f < lt do
+          var h = 0
+          while h < lh do
+            var w = 0
+            while w < lw do
+              val o = (st + (f * lh + h) * lw + w) * 3
+              pos(o) = cur + f; pos(o + 1) = cur + h; pos(o + 2) = cur + w
+              w += 1
+            h += 1
+          f += 1
         cur += math.max(lt, math.max(lh, lw)); st = sp.start + sp.nTokens
-      if st < promptLen then textSeg((promptLen - st).toLong)
-      val pos =
-        if segments.isEmpty then Tensors.zeros(Array(0L, 3L), ScalarType.Long, null)
-        else Tensors.cat(segments.toSeq, 0L)
-      segments.foreach(_.close())
-      PromptMultimodal(pos, (cur - promptLen.toLong).toInt, axis, spans)
+      if st < promptLen then textSeg(promptLen - st)
+      val posT = Tensors.tensorOfLongs(pos).reshape(promptLen.toLong, 3L)
+      PromptMultimodal(posT, (cur - promptLen.toLong).toInt, axis, spans)
 
-  /** [lt*lh*lw, 3] int64 grid: (cur+t, cur+h, cur+w). Caller closes. */
+/** [lt*lh*lw, 3] int64 grid: (cur+t, cur+h, cur+w). Caller closes. */
   def gridSegment(cur: Long, lt: Long, lh: Long, lw: Long): Tensor =
     val tIdx = Tensors.arangeLong(lt)
     try

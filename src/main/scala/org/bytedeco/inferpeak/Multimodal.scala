@@ -44,6 +44,72 @@ object Multimodal:
       finally {}
     finally pos.close()
 
+  /** HF `Qwen3VLTextRotaryEmbedding.apply_interleaved_mrope` (transformers
+    * 4.57, config `mrope_interleaved=true`, section [24,20,20]): freqs are
+    * recomposed by STRIDING, not contiguous chunks. Starting from the
+    * temporal axis, for axis a=1 (H) dims {1,4,7,...} below section[1]*3 and
+    * for axis a=2 (W) dims {2,5,8,...} below section[2]*3 are replaced by
+    * that axis; all other dims (incl. 60..63 here) stay temporal. This
+    * corrects JavaCPP `ModelingRope.applyMrope`, which merges contiguous
+    * sections ([TTT...HHH...WWW]) — wrong layout for Qwen3-VL.
+    * @param positions [T,3] int64 (temporal,height,width)
+    * @return (cos, sin) each [1,1,T,headDim] fp32. Passing these to
+    *         `forwardWithRope` takes the plain `applyWithCosSin` branch
+    *         (leading dim is batch 1, not 3). Caller closes both. */
+  def interleavedMropeCosSin(positions: Tensor, theta: Double, headDim: Int, section: Array[Int]): (Tensor, Tensor) =
+    require(positions.dim() == 2 && positions.size(1) == 3L, s"positions must be [T,3], got ${Tensors.shapeOf(positions).mkString("x")}")
+    require(section.length == 3, s"mrope section must have 3 entries, got ${section.mkString(",")}")
+    require(section.sum * 2 == headDim, s"mrope section sum*2=${section.sum * 2} != headDim=$headDim")
+    // Compute the whole table on CPU (arange device binding is unreliable
+    // on this JavaCPP build), then move the finished cos/sin to the
+    // positions' device at the end.
+    val targetDev = positions.device()
+    val cpuDev = new Device(torch.kCPU())
+    val posCpu = positions.to(cpuDev, positions.scalar_type())
+    val pos3Owned = if posCpu != positions then posCpu.permute(1L, 0L) else positions.permute(1L, 0L)
+    val pos3 = pos3Owned
+    try
+      val dev = cpuDev
+      val tLen = pos3.size(1)
+      val half = headDim / 2
+      val opts = Tensors.f32Options(dev)
+      val idx = try torch.arange(new Scalar(0L), new Scalar(half.toLong), new Scalar(1L), opts) finally opts.close()
+      val freq = idx.mul(new Scalar(2.0)).div(new Scalar(headDim.toDouble)); idx.close()
+      val invFreq = freq.neg().mul(new Scalar(math.log(theta))).exp(); freq.close()
+      try
+        val pf = pos3.to(ScalarType.Float).unsqueeze(2L) // [3,T,1]
+        try
+          val angles = pf.mul(invFreq.reshape(1L, 1L, half.toLong)) // [3,T,half]
+          try
+            var merged = angles.select(0L, 0L).clone() // [T,half] temporal
+            try
+              var axis = 1
+              while axis < 3 do
+                val len = section(axis) * 3
+                val cols = (axis until len by 3).filter(_ < half).toArray
+                if cols.nonEmpty then
+                  val srcAxis = angles.select(0L, axis.toLong) // [T,half]
+                  try
+                    val colIdx = Tensors.tensorOfLongs(cols.map(_.toLong), dev)
+                    try
+                      val picked = srcAxis.index_select(1L, colIdx) // [T,k]
+                      try merged.index_copy_(1L, colIdx, picked)
+                      finally picked.close()
+                    finally colIdx.close()
+                  finally srcAxis.close()
+                axis += 1
+              val emb = Tensors.cat(Seq(merged, merged.clone()), 1L); merged.close() // [T,headDim]
+              val cosT = emb.cos().reshape(1L, 1L, tLen, headDim.toLong)
+              val sinT = emb.sin().reshape(1L, 1L, tLen, headDim.toLong)
+              emb.close()
+              val cosD = if targetDev != null && !targetDev.is_cpu() then { val m = cosT.to(targetDev, ScalarType.Float); cosT.close(); m } else cosT
+              val sinD = if targetDev != null && !targetDev.is_cpu() then { val m = sinT.to(targetDev, ScalarType.Float); sinT.close(); m } else sinT
+              (cosD, sinD)
+          finally angles.close()
+        finally pf.close()
+      finally invFreq.close()
+    finally { pos3.close(); if posCpu != positions then posCpu.close(); cpuDev.close() }
+
   /** Scatter modality embeddings into a clone of textEmb [T,H]. Caller closes result. */
   def scatterEmbeddings(textEmb: Tensor, modEmb: Tensor, offset: Int): Tensor =
     val out = textEmb.clone()

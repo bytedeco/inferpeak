@@ -10,6 +10,8 @@ lazy val root = (project in file(".")).settings(
     // nativebridge hand-transpiled Rust crates (NO inferrax Rust .so)
     "org.bytedeco" % "tokenizers" % "0.22.1-1.5.14",
     "org.bytedeco" % "tokenizers-native" % "0.22.1-1.5.14" classifier "linux-x86_64",
+    "org.bytedeco" % "sentencepiece" % "0.2.3-1.5.14",
+    "org.bytedeco" % "sentencepiece-native" % "0.2.3-1.5.14" classifier "linux-x86_64",
     "org.bytedeco" % "safetensors" % "0.9.0-1.5.14",
     "org.bytedeco" % "safetensors-native" % "0.9.0-1.5.14" classifier "linux-x86_64",
     "org.bytedeco" % "hf-hub" % "1.1.0-1.5.14",

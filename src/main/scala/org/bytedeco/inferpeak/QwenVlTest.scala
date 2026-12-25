@@ -94,6 +94,8 @@ object QwenVlTest:
         stat("model.language_model.layers.0.self_attn.q_proj.weight")
         stat("model.language_model.layers/0.self_attn.q_proj.weight")
         stat("model.language_model.layers/0.self_attn.q_norm.weight")
+        stat("model.visual.blocks/0.norm1.bias")
+        stat("model.visual.blocks/0.norm1.weight")
         // list vision keys actually present
         val vkeys = new scala.collection.mutable.ArrayBuffer[String]()
         val vit = named.keySet().iterator()
@@ -119,11 +121,11 @@ object QwenVlTest:
                 while (src == null && fk.hasNext) do
                   val k = fk.next()
                   if k == pk || k.replace('/', '.') == pk.replace('/', '.') || pk.endsWith(k) || k.endsWith(pk) then src = fast.get(k)
-            if src != null && src.defined() && !Tensors.isFiniteAll(dest) then
+            if src != null && src.defined() && src.numel() == dest.numel() && (java.util.Arrays.equals(Tensors.shapeOf(src), Tensors.shapeOf(dest))) then
               try { dest.requires_grad_(false) } catch case _: Throwable => ()
               try dest.set_data(src) catch case _: Throwable => try dest.copy_(src) catch case _: Throwable => ()
               manual += 1
-        println(s"[vltest] manual loose-bound (were non-finite)=$manual")
+        println(s"[vltest] manual loose-bound (shape-matched copy)=$manual")
       catch case e: Throwable => println(s"[vltest] rep diag: ${e.getMessage}")
       model.retieWordEmbeddings()
       // NOTE: JavaCPP forwardNoGrad dies with "mat2 is on cpu" at lm_head
@@ -144,17 +146,30 @@ object QwenVlTest:
         val vit2 = fast.entrySet().iterator()
         while vit2.hasNext do
           val e = vit2.next()
-          if e.getKey.startsWith("model.visual.") then { val srcT = e.getValue; val cp = srcT.clone().contiguous(); visionWeights.put(e.getKey, cp) }
+          if e.getKey.startsWith("model.visual.") then { val srcT = e.getValue; val cpuD = new Device(torch.kCPU()); val cp0 = srcT.to(cpuD, srcT.scalar_type()); cpuD.close(); val cp = cp0.contiguous(); if cp != cp0 then cp0.close(); visionWeights.put(e.getKey, cp) }
         println(s"[vltest] cloned vision weights=${visionWeights.size}")
       catch case e: Throwable => println(s"[vltest] vision clone failed: ${e.getMessage}")
       // ZERO_COPY bind shares storage with module params (set_data), so the
       // fast map handles can be released now; this drops the duplicate
       // wrapper refs that otherwise pin several GB of CUDA allocations.
+      // Retain checkpoint LM tensors: JavaCPP QwenVLForConditionalGeneration
+      // builds a Qwen2 decoder (no q_norm/k_norm modules), so Qwen3's QK-Norm
+      // weights exist ONLY in this map. Our own forward below reads them here.
+      val lmWeights = scala.collection.mutable.Map.empty[String, Tensor]
+      try
+        val lit = fast.entrySet().iterator()
+        while lit.hasNext do
+          val e = lit.next()
+          if e.getKey.startsWith("model.language_model.") && e.getValue != null then lmWeights.put(e.getKey, e.getValue)
+        println(s"[vltest] retained lmWeights=${lmWeights.size} qnorm0=${lmWeights.contains("model.language_model.layers.0.self_attn.q_norm.weight")}")
+      catch case e: Throwable => println(s"[vltest] retain lmWeights failed: ${e.getMessage}")
+      val heldIds = new java.util.IdentityHashMap[Tensor, java.lang.Boolean]()
+      lmWeights.values.foreach(t => heldIds.put(t, java.lang.Boolean.TRUE))
       try
         val it = fast.values().iterator()
         var closed = 0
-        while it.hasNext do { val t = it.next(); if t != null then { t.close(); closed += 1 } }
-        println(s"[vltest] released fast map tensors=$closed")
+        while it.hasNext do { val t = it.next(); if t != null && !heldIds.containsKey(t) then { t.close(); closed += 1 } }
+        println(s"[vltest] released fast map tensors=$closed (held=${heldIds.size()})")
       catch case e: Throwable => println(s"[vltest] fast release failed: ${e.getMessage}")
       try org.bytedeco.javacpp.Pointer.deallocateReferences() catch case _: Throwable => ()
       try torch.emptyCache() catch case _: Throwable => ()
@@ -187,6 +202,14 @@ object QwenVlTest:
       if grid != null then
         val g = Tensors.toLongArray(grid)
         println(s"[vltest][image] grid values=${g.mkString(",")}")
+      try
+        if pix != null && pix.numel() > 16 then
+          val pf = if pix.scalar_type().intern() != ScalarType.Float.intern() then { val m = pix.to(ScalarType.Float); m } else pix
+          val arr = Tensors.toFloatArray(pf)
+          val ps = pix.size(1).toInt
+          println(s"[vltest][dump] pix row0[:8]=${arr.take(8).mkString(",")} row1[:8]=${arr.slice(ps, ps+8).mkString(",")}")
+          if pf != pix then pf.close()
+      catch case e: Throwable => println(s"[vltest][dump] pix failed: ${e.getMessage}")
 
       // Manual multimodal forward: bypass JavaCPP forwardNoGrad lm_head CPU bug.
       val lmModel = model.model().languageModel()
@@ -212,7 +235,23 @@ object QwenVlTest:
       val visionFeat = visionFeatCpu.to(device, ScalarType.BFloat16); visionFeatCpu.close()
       val deepFeats = deepFeatsCpu.map { df => val m = df.to(device, ScalarType.BFloat16); df.close(); m }
       println(s"[vltest][image] deepstack feats=${deepFeats.length}")
+      visionWeights.values.foreach(t => try t.close() catch case _: Throwable => ())
+      visionWeights.clear()
+      try org.bytedeco.javacpp.Pointer.deallocateReferences() catch case _: Throwable => ()
+      try torch.emptyCache() catch case _: Throwable => ()
+      println("[vltest][image] vision weights released")
       println(s"[vltest][image] vision tower ms=${(System.nanoTime() - tv0) / 1000000} shape=${shapeStr(visionFeat)} expectedRows=$nVis")
+      try
+        def dumpFeat(name:String, t:Tensor): Unit =
+          val tf = t.to(ScalarType.Float)
+          try
+            val arr = Tensors.toFloatArray(tf)
+            val wdt = tf.size(1).toInt
+            println(s"[vltest][dump] $name shape=${shapeStr(tf)} absmax=${tf.abs().max().item_double()}%.4f row0[:8]=${arr.take(8).map(v=>java.lang.Float.toString(v)).mkString(",")} row1[:8]=${arr.slice(wdt,wdt+8).map(v=>java.lang.Float.toString(v)).mkString(",")}")
+          finally tf.close()
+        dumpFeat("merged", visionFeat)
+        deepFeats.zipWithIndex.foreach{ case (df,di) => dumpFeat(s"deep$di", df) }
+      catch case e: Throwable => println(s"[vltest][dump] vision failed: ${e.getMessage}")
       def finiteMax(t: Tensor): Double =
         val m = t.abs().max(); try m.item_double() finally m.close()
       def forwardLogits(seqArr: Array[Long]): Tensor =
@@ -227,26 +266,91 @@ object QwenVlTest:
         val startIdx = seqArr.indexOf(151655L)
         val span = ImageSpan(math.max(0, startIdx), nVis, gridArr)
         val pm = Multimodal.positionTable(tLen, Array(span), 2, section, true, headDim / 2, device)
-        val pos3 = pm.positions.permute(1L, 0L).unsqueeze(1L) // [3,1,T]
-        val cs = org.bytedeco.pytorch.llm.transformers.modeling.ModelingRope.mropeCosSin(pos3, theta, headDim.toLong)
-        pos3.close()
+        try
+          val pa = Tensors.toLongArray(pm.positions)
+          def prow(i:Int): String = s"${pa(i*3)},${pa(i*3+1)},${pa(i*3+2)}"
+          println(s"[vltest][dump] pos rows0-3=${(0 to 3).map(prow).mkString(";")} rows4-8=${(4 to 8).map(prow).mkString(";")} rows129-134=${(129 to 134).map(i=> if i < tLen then prow(i) else "OOB").mkString(";")} spanStart=$startIdx nVis=$nVis")
+        catch case e: Throwable => println(s"[vltest][dump] pos failed: ${e.getMessage}")
+        // CORRECTED RoPE overload: HF interleaved mRoPE pre-merged into a
+        // plain [1,1,T,D] table, bypassing JavaCPP ModelingRope.applyMrope
+        // (contiguous-section merge = wrong layout for Qwen3-VL).
+        val cs = Multimodal.interleavedMropeCosSin(pm.positions, theta, headDim, section)
         println(f"[vltest][fwd] cos finite=${Tensors.isFiniteAll(cs(0))} sin finite=${Tensors.isFiniteAll(cs(1))}")
+        // CORRECTED Qwen3 decoder forward (HF Qwen3VLTextModel): JavaCPP's
+        // Qwen2DecoderLayer.forwardWithRope lacks QK-Norm entirely, which
+        // alone destroys generation. RMSNorm(eps) -> q/k/v (no bias) ->
+        // QK RMSNorm -> interleaved mRoPE (pre-merged table above) ->
+        // GQA SDPA -> o_proj -> SwiGLU MLP. DeepStack added after
+        // decoder layers 0,1,2 at the image positions (HF _deepstack_process).
+        def rmsW(x: Tensor, w: Tensor, sizeL: Long): Tensor =
+          torch.rms_norm(x, Array(sizeL), new org.bytedeco.pytorch.TensorOptional(w), new org.bytedeco.pytorch.DoubleOptional(1e-6))
+        def linW(x: Tensor, w: Tensor): Tensor =
+          val wt = w.t()
+          try
+            if x.dim() == 3 then
+              val b = x.size(0); val t = x.size(1)
+              val x2 = x.reshape(b * t, x.size(2))
+              try
+                val y2 = x2.mm(wt)
+                try y2.reshape(b, t, w.size(0)) finally {}
+              finally x2.close()
+            else x.mm(wt)
+          finally wt.close()
+        def repKv(x: Tensor): Tensor = // [1,8,T,D] -> [1,16,T,D] (repeat_interleave semantics)
+          val t2 = x.unsqueeze(2L) // [1,8,1,T,D]
+          val ex = t2.expand(1L, 8L, 2L, tLen.toLong, headDim.toLong); t2.close()
+          val ec = ex.contiguous(); ex.close()
+          val r = ec.reshape(1L, 16L, tLen.toLong, headDim.toLong); ec.close(); r
+        val hiddenSizeL = cfg.hiddenSize().toLong
         val hidden =
           var hx: Tensor = merged
           var li2 = 0
-          val nLayers = lmModel.layers.size().toInt
+          val nLayers = 28
           while li2 < nLayers do
-            val outL = lmModel.layers.get(li2).forwardWithRope(hx, cs(0), cs(1))
-            if hx != merged then hx.close()
-            hx = outL
+            val pfx = s"model.language_model.layers.$li2"
+            val h = rmsW(hx, lmWeights(s"$pfx.input_layernorm.weight"), hiddenSizeL)
+            val q = linW(h, lmWeights(s"$pfx.self_attn.q_proj.weight")).view(1L, tLen.toLong, 16L, headDim.toLong)
+            val qn = rmsW(q, lmWeights(s"$pfx.self_attn.q_norm.weight"), headDim.toLong); q.close()
+            val qT = qn.transpose(1L, 2L); qn.close()
+            val k = linW(h, lmWeights(s"$pfx.self_attn.k_proj.weight")).view(1L, tLen.toLong, 8L, headDim.toLong)
+            val kn = rmsW(k, lmWeights(s"$pfx.self_attn.k_norm.weight"), headDim.toLong); k.close()
+            val kT = kn.transpose(1L, 2L); kn.close()
+            val v = linW(h, lmWeights(s"$pfx.self_attn.v_proj.weight")).view(1L, tLen.toLong, 8L, headDim.toLong)
+            val vT = v.transpose(1L, 2L); v.close(); h.close()
+            val cosB = cs(0).to(qT.scalar_type()); val sinB = cs(1).to(qT.scalar_type())
+            def rot(x: Tensor): Tensor =
+              val x1 = x.narrow(3L, 0L, (headDim/2).toLong); val x2 = x.narrow(3L, (headDim/2).toLong, (headDim/2).toLong)
+              val neg = x2.neg(); x2.close()
+              val rh = Tensors.cat(Seq(neg, x1), 3L); neg.close(); x1.close()
+              val a1 = x.mul(cosB); val a2 = rh.mul(sinB); rh.close()
+              val r = a1.add(a2); a1.close(); a2.close(); r
+            val qR = rot(qT); qT.close(); val kR = rot(kT); kT.close(); cosB.close(); sinB.close()
+            val kRep = repKv(kR); kR.close(); val vRep = repKv(vT); vT.close()
+            val scaleOpt = new org.bytedeco.pytorch.DoubleOptional(1.0 / math.sqrt(headDim.toDouble))
+            val att = torch.scaled_dot_product_attention(qR, kRep, vRep, null.asInstanceOf[org.bytedeco.pytorch.TensorOptional], 0.0d, true, scaleOpt, false)
+            scaleOpt.close(); qR.close(); kRep.close(); vRep.close()
+            val attT = att.transpose(1L, 2L); att.close()
+            val attC = attT.contiguous(); attT.close()
+            val att2 = attC.view(1L, tLen.toLong, hiddenSizeL); attC.close()
+            val o = linW(att2, lmWeights(s"$pfx.self_attn.o_proj.weight")); att2.close()
+            val xAttn = hx.add(o); o.close(); if hx != merged then hx.close()
+            val mh = rmsW(xAttn, lmWeights(s"$pfx.post_attention_layernorm.weight"), hiddenSizeL)
+            val gate = linW(mh, lmWeights(s"$pfx.mlp.gate_proj.weight"))
+            val up = linW(mh, lmWeights(s"$pfx.mlp.up_proj.weight")); mh.close()
+            val sg = torch.silu(gate); gate.close()
+            val act = sg.mul(up); sg.close(); up.close()
+            val down = linW(act, lmWeights(s"$pfx.mlp.down_proj.weight")); act.close()
+            val xNext = xAttn.add(down); xAttn.close(); down.close()
+            hx = xNext
             if li2 < deepFeats.length then
               val slice = hx.narrow(1L, math.max(0,startIdx).toLong, nVis.toLong)
               val df = deepFeats(li2).to(hx.scalar_type()).unsqueeze(0L)
               val summed = slice.add(df); df.close()
               slice.copy_(summed); summed.close(); slice.close()
               println(f"[vltest][fwd] deepstack inject after LM layer $li2")
+            if li2 == 0 then println(f"[vltest][fwd] L0 done hiddenAbsmax=${finiteMax(hx)}%.4f")
             li2 += 1
-          val normedHidden = lmModel.norm.forward(hx); hx.close(); normedHidden
+          val normedHidden = rmsW(hx, lmWeights("model.language_model.norm.weight"), hiddenSizeL); hx.close(); normedHidden
         cs(0).close(); cs(1).close(); pm.close()
         println(f"[vltest][fwd] hidden finite=${Tensors.isFiniteAll(hidden)} absmax=${finiteMax(hidden)}%.4f")
         val h2 = hidden.reshape(tLen.toLong, cfg.hiddenSize().toLong)
@@ -278,10 +382,11 @@ object QwenVlTest:
         if next == 151645 || next == 151643 then done = true
         else { out.append(tok.decode(Array(next), true)); seq += next.toLong }
         if !done && steps < 23 then
-          val nl = forwardLogits(seq.toArray)
-          curLogits.close(); curLogits = nl
+          try System.gc() catch case _: Throwable => ()
           try org.bytedeco.javacpp.Pointer.deallocateReferences() catch case _: Throwable => ()
           try torch.emptyCache() catch case _: Throwable => ()
+          val nl = forwardLogits(seq.toArray)
+          curLogits.close(); curLogits = nl
         steps += 1
       curLogits.close()
       visionFeat.close()

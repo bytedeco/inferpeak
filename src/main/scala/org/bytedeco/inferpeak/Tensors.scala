@@ -267,7 +267,8 @@ object Tensors:
             val dt = scalarTypeOf(ent.getString("dtype"))
             val t = empty(shape, dt, null)
             try
-              val dst = t.data_ptr_byte()
+              val byteView = t.view(ScalarType.Byte)
+              val dst = byteView.data_ptr_byte()
               try
                 var done = 0L
                 raf.seek(dataBase + start)
@@ -277,7 +278,7 @@ object Tensors:
                   val at = dst.position(done).asInstanceOf[BytePointer]
                   at.put(buf, 0, n)
                   done += n
-              finally dst.close()
+              finally { dst.close(); byteView.close() }
             catch
               case e: Throwable =>
                 t.close()

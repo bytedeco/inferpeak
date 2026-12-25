@@ -36,7 +36,7 @@ object Audio:
     val binHz = Array.tabulate(nBins)(i => i.toDouble * sampleRate / nfft)
     val bins = Tensors.tensorOfDoubles(binHz).reshape(1L, nBins.toLong)
     try
-      val left = Tensors.tensorOfDoubles(melPts.dropRight(1)).reshape(nMel.toLong, 1L)
+      val left = Tensors.tensorOfDoubles(melPts.take(nMel)).reshape(nMel.toLong, 1L)
       val center = Tensors.tensorOfDoubles(melPts.drop(1).dropRight(1)).reshape(nMel.toLong, 1L)
       val right = Tensors.tensorOfDoubles(melPts.drop(2)).reshape(nMel.toLong, 1L)
       try
@@ -79,7 +79,7 @@ object Audio:
 
   /** Power spectrum [frames, nfft/2+1] via rFFT. Caller closes result. */
   def powerSpectrum(frames: Tensor): Tensor =
-    val spec = torch.fft_rfft(frames, new org.bytedeco.pytorch.LongOptional(), frames.size(1), new org.bytedeco.pytorch.StringViewOptional())
+    val spec = torch.fft_rfft(frames, new org.bytedeco.pytorch.LongOptional(), -1L, new org.bytedeco.pytorch.StringViewOptional())
     try
       val mag = spec.abs()
       try mag.pow(new Scalar(2.0)) finally mag.close()
@@ -91,7 +91,8 @@ object Audio:
     try
       val power = powerSpectrum(framed)
       try
-        val fb = if filter != null then filter else melFilterbank(nMel, nfft, sampleRate)
+        val fb0 = if filter != null then filter else melFilterbank(nMel, nfft, sampleRate)
+        val fb = if fb0.scalar_type().intern() != ScalarType.Float.intern() then { val m = fb0.to(ScalarType.Float); if fb0 != filter then fb0.close(); m } else fb0
         try
           val mel = power.mm(fb.t())
           try

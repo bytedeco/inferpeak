@@ -174,13 +174,17 @@ object QwenVisionInfer:
     emb.close()
     (cos, sin)
 
-  /** 2x2 spatial shuffle [N,1024] (merge-major) -> [N/4,4096]. Caller closes. */
+  /** Group 2x2 merge blocks: input rows are ALREADY merge-block-major
+    * (processor order: (bh,bw) block, then (ih,iw) inside), so grouping is
+    * a plain reshape [N,1024] -> [N/4,4096] with NO permutation. (The old
+    * reshape+permute treated the input as raster order and scrambled
+    * neighbouring blocks - the DeepStack features were garbage.)
+    * Caller closes. */
   private def shuffleMerge(x: Tensor, grid: Array[Int], merge: Int): Tensor =
-    val lh = grid(1) / merge; val lw = grid(2) / merge
     val d = x.size(1)
-    val g = x.reshape(lh.toLong, merge.toLong, lw.toLong, merge.toLong, d)
-    val perm = g.permute(0L, 2L, 1L, 3L, 4L); g.close()
-    val out = perm.contiguous().reshape((lh * lw).toLong, d * merge * merge); perm.close()
+    val xc = x.contiguous()
+    val out = xc.reshape(-1L, d * merge * merge)
+    if xc != x then xc.close()
     out
 
   private def merger(preNorm4096: Boolean, x: Tensor, prefix: String, w: Map[String, Tensor],

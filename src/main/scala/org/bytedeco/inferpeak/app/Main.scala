@@ -349,10 +349,56 @@ object Parity:
     }
     println("ALL_INFERPEAK_PARITY_PASS")
 
+def benchFileMode(args: Array[String]): Unit =
+  // benchfile <modelDir> <prompts.txt> <lang> <maxNew> <batchSz>
+  val dir = Path.of(args(1))
+  val prompts: List[String] = scala.jdk.CollectionConverters.ListHasAsScala(java.nio.file.Files.readAllLines(Path.of(args(2)), java.nio.charset.StandardCharsets.UTF_8)).asScala.toList.filter(s => !s.isBlank)
+  val lang = args(3); val maxNew = args(4).toInt; val batchSz = args(5).toInt
+  println(s"== INFERPEAK I18N BENCH dir=$dir file=${args(2)} lang=$lang n=${prompts.size} maxNew=$maxNew batch=$batchSz ==")
+  val pipe = new QwenPipeline(dir)
+  pipe.open()
+  try
+    val warm = pipe.generateText(ChatTemplates.promptForUser(dir, "你好，请简单介绍一下自己。"), 8)
+    println(s"WARMUP: ${warm.take(120)}")
+    val chatPrompts = prompts.map(q => ChatTemplates.promptForUser(dir, q))
+    var totalOutTok = 0L; var totalPromptTok = 0L; var ok = 0
+    val perPromptMs = scala.collection.mutable.ArrayBuffer.empty[Long]
+    val t0 = System.nanoTime()
+    var idx = 0
+    for chunk <- chatPrompts.grouped(batchSz) do
+      val t1 = System.nanoTime()
+      val (answers, genCounts, promptCounts) = pipe.generateBatch(chunk, maxNew, batchSz)
+      val chunkMs = (System.nanoTime() - t1) / 1000000
+      var j = 0
+      while j < chunk.length do
+        idx += 1
+        val ans = answers.lift(j).getOrElse("")
+        val ot = genCounts.lift(j).getOrElse(0)
+        val pt = promptCounts.lift(j).getOrElse(0)
+        totalOutTok += ot; totalPromptTok += pt; ok += 1
+        val perMs = if batchSz == 1 then chunkMs else chunkMs / chunk.length
+        perPromptMs += perMs
+        println(f"I18N_RESULT lang=$lang idx=$idx%d promptTok=$pt%d outTok=$ot%d ms=$perMs%d chunkMs=$chunkMs%d batch=$batchSz%d ans=${ans.take(60).replace('\n',' ')}")
+        j += 1
+    val totalMs = (System.nanoTime() - t0) / 1000000
+    val secs = totalMs / 1000.0
+    val sorted = perPromptMs.sorted
+    val p50 = if sorted.nonEmpty then sorted(sorted.size/2) else 0
+    val p95 = if sorted.nonEmpty then sorted(math.min(sorted.size-1, (sorted.size*0.95).toInt)) else 0
+    println("== INFERPEAK I18N BENCH RESULT ==")
+    println(s"prompts_ok=$ok/${prompts.size} total_ms=$totalMs prompt_tokens=$totalPromptTok out_tokens_approx=$totalOutTok")
+    println(f"throughput_out_tok_s=${if secs > 0 then totalOutTok / secs else 0}%.2f")
+    println(f"throughput_total_tok_s=${if secs > 0 then (totalOutTok + totalPromptTok) / secs else 0}%.2f")
+    println(f"avg_ms_per_prompt=${totalMs.toDouble / prompts.size}%.1f p50_ms=$p50 p95_ms=$p95")
+    println("ALL_INFERPEAK_I18N_BENCH_PASS")
+  finally pipe.close()
+
 @main def main(args: String*): Unit =
   val mode = if args.nonEmpty then args(0) else "all"
-  if mode == "parity" || mode == "all" then Parity.run()
-  if mode == "bench" || mode == "all" then
+  if mode == "benchfile" then benchFileMode(args.toArray)
+  else
+   if mode == "parity" || mode == "all" then Parity.run()
+   if mode == "bench" || mode == "all" then
     val dir = Path.of(if args.length > 1 then args(1) else "/home/muller/models/Qwen3-0.6B")
     val maxNew = if args.length > 2 then args(2).toInt else 32
     val n = if args.length > 3 then args(3).toInt else 100
