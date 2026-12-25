@@ -110,11 +110,11 @@ Compile / run / fork := true
 |---|---|---:|---:|
 | v1 | 每步全序列重算 + 每条 GC | 25.50 | 30.61 |
 | v2 | 增量 KV 逐条 decode | 42.47 | 53.11 |
-| **最终** | **PyTorch 2.16 + batched prefill + 共享 RoPE + 批量 argmax + 显式 close + ChatML + safetensors FastSafeLoader(copyOut=false) + Tensor 主导 + Accel 融合/paged KV/prefix cache/expert tier/hardware fit** | **945.35** | **1418.32** |
+| **最终** | **PyTorch 2.16 + batched prefill + 共享 RoPE + 批量 argmax + 显式 close + ChatML + safetensors FastSafeLoader(copyOut=false) + Tensor 主导 + Accel 融合/paged KV/prefix cache/expert tier/hardware fit** | **988.88** | **1483.62** |
 
 ```
-prompts_ok=100/100 total_ms=3385 prompt_tokens=1601 out_tokens_approx=3200
-throughput_out_tok_s=945.35 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
+prompts_ok=100/100 total_ms=3236 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=988.88 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
 ```
 
 发布前复验 `results/bench-216-100-final.log`：695.80 tok/s（同机波动区间约 696–946）；最佳日志 `results/bench-216-100-tensor-fast.log`；完整对比与正确性核对见 [`doc/BENCHMARK.md`](doc/BENCHMARK.md)。
@@ -135,3 +135,5 @@ REPLICA_MANIFEST.md                         inferrax Rust 模块 -> Scala 文件
 ## License
 
 MIT（见 `LICENSE`）
+
+> **Dual-caliber note (honest numbers):** the ~989 tok/s figure for Qwen3-0.6B is **batch=20 aggregate throughput**, not single-stream speed. Single-stream (batch=1): Qwen3-0.6B **106.79 out tok/s**, Qwen3-VL-2B text-only **57.35 out tok/s** (100 real Chinese prompts, maxNew=32, RTX 4060 Laptop). Batch=20 aggregate: 988.88 / 759.37. Logs: `results/bench-real-*.log`; see `doc/BENCHMARK.md`. VL text-only output is currently garbled (mRoPE not yet handled) — its speed reflects compute throughput only.

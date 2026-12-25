@@ -245,8 +245,9 @@ object Parity:
     val dir = Path.of(if args.length > 1 then args(1) else "/home/muller/models/Qwen3-0.6B")
     val maxNew = if args.length > 2 then args(2).toInt else 32
     val n = if args.length > 3 then args(3).toInt else 100
+    val batchSz = if args.length > 4 then args(4).toInt else 20
     val prompts = Prompts100.all.take(n)
-    println(s"== INFERPEAK QWEN BENCH dir=$dir maxNew=$maxNew n=${prompts.size} ==")
+    println(s"== INFERPEAK QWEN BENCH dir=$dir maxNew=$maxNew n=${prompts.size} batch=$batchSz (batch=1: single-stream tok/s; batch>1: aggregate throughput) ==")
     val pipe = new QwenPipeline(dir)
     pipe.open()
     try
@@ -257,7 +258,6 @@ object Parity:
       val chatPrompts = prompts.map(q => s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n")
       var totalOutTok = 0L; var totalPromptTok = 0L; var ok = 0
       val t0 = System.nanoTime()
-      val batchSz = 20
       var idx = 0
       for chunk <- chatPrompts.grouped(batchSz) do
         val t1 = System.nanoTime()

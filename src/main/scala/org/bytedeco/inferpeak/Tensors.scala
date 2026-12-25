@@ -141,6 +141,13 @@ object Tensors:
   /** Load every shard with FastSafeLoader (multithreaded, copyOut=false) and
     * return live tensors keyed by name. No per-tensor Java byte[] copies. */
   def loadSafetensorsFast(dir: Path, device: Device): java.util.Map[String, Tensor] =
+    loadSafetensorsFast(dir, device, _ => true, k => k)
+
+  /** Fast load with key filter + rename. Large shards (>2GB) overflow
+    * FastSafeLoader.loadAll's single ByteBuffer limit (int), so fall back to
+    * per-tensor loader.load(List(key)) and finally SafeOpen.getTensor --
+    * still zero intermediate JVM byte[] copies, one H2D per tensor on CUDA. */
+  def loadSafetensorsFast(dir: Path, device: Device, keep: String => Boolean, rename: String => String): java.util.Map[String, Tensor] =
     // FastSafeLoader CUDA from_blob views are unregistered host pointers (ATen
     // getDeviceFromPtr throws); its fast path is the multithreaded pinned-host
     // zero-copy read. Load CPU zero-copy (copyOut=false), then one H2D copy per
@@ -152,18 +159,37 @@ object Tensors:
     opts.cudaDevice = 0
     val wantCuda = device != null && device.is_cuda()
     val out = new java.util.LinkedHashMap[String, Tensor]()
+    def putOne(key: String, t: Tensor): Unit =
+      val nk = rename(key)
+      if out.containsKey(nk) then throw new IllegalArgumentException(s"duplicate tensor ${nk}")
+      if wantCuda then out.put(nk, t.to(device, t.scalar_type())) else out.put(nk, t)
     for shard <- shardFiles(dir) do
       val loader = new FastSafeLoader(shard, opts)
       try
-        val loaded = loader.loadAll()
-        val it = loaded.entrySet().iterator()
-        while it.hasNext do
-          val e = it.next()
-          if out.containsKey(e.getKey) then throw new IllegalArgumentException(s"duplicate tensor ${e.getKey}")
-          if wantCuda then
-            val moved = e.getValue.to(device, e.getValue.scalar_type())
-            out.put(e.getKey, moved)
-          else out.put(e.getKey, e.getValue)
+        val keptKeys = { val ks = new java.util.ArrayList[String](); val it0 = loader.entries().keySet().iterator(); while it0.hasNext do { val k = it0.next(); if keep(k) then ks.add(k) }; ks }
+        try
+          // loadAll is the well-tested path for <2GB shards; load(keptKeys)
+          // bulk path returned corrupted views in smoke tests, so only use
+          // it (per-tensor fallback below) for large shards that overflow.
+          val loaded = if java.nio.file.Files.size(shard) < 1900000000L then loader.loadAll() else loader.load(keptKeys)
+          val it = loaded.entrySet().iterator()
+          while it.hasNext do { val e = it.next(); putOne(e.getKey, e.getValue) }
+        catch
+          case err: Throwable =>
+            println(s"[safetensors-fast] bulk load failed (${err.getClass.getSimpleName}: ${err.getMessage}), per-tensor fallback on $shard")
+            var i = 0
+            while i < keptKeys.size() do
+              val k = keptKeys.get(i)
+              try
+                val one = loader.load(java.util.List.of(k))
+                val t = one.get(k)
+                if t == null then throw new IllegalStateException("missing " + k)
+                putOne(k, t)
+              catch
+                case _: Throwable =>
+                  val so = SafeTensors.safeOpen(shard)
+                  try putOne(k, so.getTensor(k)) finally so.close()
+              i += 1
       finally loader.close()
     out
 

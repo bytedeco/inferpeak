@@ -49,12 +49,27 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     inspectCheckpoint()
     model = new Qwen3ForCausalLM(cfg)
     val skip: Set[String] = new HashSet[String](); skip.add("lm_head.weight")
-    val fastTensors = Tensors.loadSafetensorsFast(dir, device)
+    // Qwen3-VL text-only: checkpoint keys model.language_model.* + model.visual.*
+    // (no lm_head, tied). Remap language weights onto plain Qwen3 module names
+    // and skip vision tower weights entirely (text bench never feeds images).
+    var isVlText = false
+    try
+      val probe = Tensors.fastEntries(dir)
+      isVlText = probe.exists(_._1.startsWith("model.language_model."))
+      if isVlText then println(s"[qwen-vl] text-only mode: language tensors remapped, visual skipped tensors=${probe.size}")
+    catch case _: Throwable => ()
+    val fastTensors =
+      if isVlText then
+        Tensors.loadSafetensorsFast(dir, device,
+          k => k.startsWith("model.language_model."),
+          k => "model." + k.stripPrefix("model.language_model."))
+      else Tensors.loadSafetensorsFast(dir, device)
     fastLoadCount = fastTensors.size()
     val rep =
       try WeightLoader.bind(model, fastTensors, WeightMap.identity(), WeightLoader.BindMode.ZERO_COPY, false, skip)
       catch case _: Throwable => WeightLoader.loadAndBind(model, dir, WeightMap.identity(), WeightLoader.BindMode.ZERO_COPY, true, false, skip, device)
     println(s"[pytorch] WEIGHTLOAD $rep device=$device cuda=$cudaAvailable fastTensors=$fastLoadCount")
+    println(f"[cfg] type=${cfg.modelType()} hidden=${cfg.hiddenSize()} layers=${cfg.numHiddenLayers()} heads=${cfg.numAttentionHeads()} kv=${cfg.numKeyValueHeads()} headDim=${cfg.headDim()} theta=${cfg.ropeTheta()}%.0f eps=${cfg.rmsNormEps()} tie=${cfg.tieWordEmbeddings()} vocab=${cfg.vocabSize()} interm=${cfg.intermediateSize()} mrope=${cfg.usesMrope()} section=${Option(cfg.mropeSection()).map(_.toSeq)}")
     try model.retieWordEmbeddings() catch case _: Throwable => ()
     model.eval()
 
@@ -175,7 +190,13 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     val kNormW = Array.tabulate(nLayers)(i => layersList.get(i).self_attn.k_norm.weight())
     val embedW = model.model().embed_tokens.weight()
     val finalNormW = model.model().norm.weight()
-    val lmWt: Tensor = model.lmHead().weight().t()
+    // lm_head is tied to embeddings on Qwen3/Qwen3-VL (no lm_head.weight in
+    // VL checkpoint; the module's lm_head param stays on CPU after retie).
+    // Use the (CUDA-resident) embedding matrix directly as lm_head.
+    val lmBase0 = if cfg != null && cfg.tieWordEmbeddings() then embedW else model.lmHead().weight()
+    val lmBase = if cudaAvailable && !lmBase0.is_cuda() then lmBase0.to(device, lmBase0.scalar_type()) else lmBase0
+    if cudaAvailable && !lmBase.is_cuda() then throw new IllegalStateException("lm_head weight not on CUDA after move")
+    val lmWt: Tensor = lmBase.t()
     val lmB: Tensor = biasOf(model.lmHead())
     val sampleDt = embedW.scalar_type()
 

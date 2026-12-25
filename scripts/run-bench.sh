@@ -18,5 +18,5 @@ for a in cuda-redist-cudnn cuda-redist-cublas cuda-redist cuda-redist-cusolver c
 done
 export LD_LIBRARY_PATH=$L:$CUDA_DIRS:/usr/lib/x86_64-linux-gnu/openmpi/lib:$HOME/.javacpp/cache/tokenizers-0.22.1-1.5.14-linux-x86_64.jar/org/bytedeco/tokenizers/linux-x86_64
 export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:256
-MODEL=${1:-/home/muller/models/Qwen3-0.6B}; MAXNEW=${2:-32}; N=${3:-100}
-java --enable-native-access=ALL-UNNAMED -Xmx8g -Djava.library.path="$LD_LIBRARY_PATH" -cp "target/classes:$RT:$CP" org.bytedeco.inferpeak.app.main bench "$MODEL" "$MAXNEW" "$N"
+MODEL=${1:-/home/muller/models/Qwen3-0.6B}; MAXNEW=${2:-32}; N=${3:-100}; BATCH=${4:-20}
+java --enable-native-access=ALL-UNNAMED -Xmx8g -Djava.library.path="$LD_LIBRARY_PATH" -cp "target/classes:$RT:$CP" org.bytedeco.inferpeak.app.main bench "$MODEL" "$MAXNEW" "$N" "$BATCH"

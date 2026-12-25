@@ -1,0 +1,32 @@
+== INFERPEAK QWEN BENCH dir=/home/muller/models/Qwen3-VL-2B-Instruct maxNew=32 n=100 batch=20 (batch=1: single-stream tok/s; batch>1: aggregate throughput) ==
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.c10.AllocationStreamInfo
+Warning: Loader.putMemberOffset(): java.lang.ClassNotFoundException: org.bytedeco.pytorch.gc_count_getter_t
+[tokenizers] native vocabSize(withAdded)=151669
+[safetensors-fast] tensors=625
+[safetensors-fast] model.language_model.embed_tokens.weight dtype=BF16 shape=[151936,2048]
+[safetensors-fast] model.language_model.layers.0.input_layernorm.weight dtype=BF16 shape=[2048]
+[safetensors-fast] model.language_model.layers.0.mlp.down_proj.weight dtype=BF16 shape=[2048,6144]
+[safetensors-fast] model.language_model.layers.0.mlp.gate_proj.weight dtype=BF16 shape=[6144,2048]
+[qwen-vl] text-only mode: language tensors remapped, visual skipped tensors=625
+[pytorch] WEIGHTLOAD LoadReport{mode=ZERO_COPY, matched=310, missing=0, unexpected=0, shapeMismatch=0, rebound=310, copied=0, tied=[lm_head.weight]} device=org.bytedeco.pytorch.Device[address=0x70b0f23308a0,position=0,limit=1,capacity=1,deallocator=org.bytedeco.javacpp.Pointer$NativeDeallocator[ownerAddress=0x70b0f23308a0,deallocatorAddress=0x70cc4642e720]] cuda=true fastTensors=310
+[cfg] type=QWEN3 hidden=2048 layers=28 heads=16 kv=8 headDim=128 theta=5000000 eps=1.0E-6 tie=true vocab=151936 interm=6144 mrope=false section=Some(ArraySeq(24, 20, 20))
+GEN ms=359 promptTok=14 outTok=8
+WARMUP: oubyumheet băng-Length黑色柳州 Barn
+[  1] chunkMs=885 promptTok=14 outTok=32 ans=婶Eitherleeavaddig閉算了shal ardedftarhectedpeciallyib故oroYMime大片推送egreehouoothleon前
+[  2] chunkMs=885 promptTok=17 outTok=32 ans= BlockedActwndogleBlocked你会发现厚厚广阔LEE宦 graded长短дуointed策去看看长短 contractOptionsMenu
+[  3] chunkMs=885 promptTok=17 outTok=32 ans=impsmaniainglesleemite男女大片 sqtrandiglialee.choice袋爷eosingles назадimeointieeecli
+[ 20] chunkMs=885 promptTok=18 outTok=32 ans=longrightarrowisansEither长度igr查ör限り-.KFhi郎再加上YMwchar地中海ozy长短Lo Gimamiloint intro
+[ 40] chunkMs=831 promptTok=31 outTok=32 ans=bmIORointfaith назад+.-.iom compressblack长短ank查нат查وث职场elon典对付yerнат规则答题籍ahi厂bon
+[ 60] chunkMs=850 promptTok=18 outTok=32 ans=以此marked蝌义ieeeiros限りfigex职场imanorias以此markedmarked лишь讓他們BOOT螳兴ingles查YMlicit朝結
+[ 80] chunkMs=785 promptTok=14 outTok=32 ans= пути防治logannelcher洞ATHERاعد....................................................
+[100] chunkMs=836 promptTok=22 outTok=32 ans=大片cript旷目тор千里moidYMMatchers长短下去孤立imetひ长短简elon樣Tes讓他們 thereof males查长短市面上semblet
+== INFERPEAK BENCH RESULT ==
+prompts_ok=100/100 total_ms=4214 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=759.37
+throughput_total_tok_s=1139.30
+avg_ms_per_prompt=42.1
+ALL_INFERPEAK_BENCH_PASS
+[FastTokenizer] Closed: encodeCalls=0, decodeCalls=0, encodeTime=0.00s (0.000ms/call), decodeTime=0.00s (0.000ms/call), tokensEncoded=0, tokensDecoded=0

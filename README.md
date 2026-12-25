@@ -112,11 +112,11 @@ Compile / run / fork := true
 |---|---|---:|---:|
 | v1 | Full-sequence recompute every step + GC per prompt | 25.50 | 30.61 |
 | v2 | Incremental KV cache, one prompt at a time | 42.47 | 53.11 |
-| **Final** | **PyTorch 2.16 + batched prefill + shared RoPE tables + batched argmax + explicit close + ChatML + safetensors FastSafeLoader(copyOut=false) + Tensor-first + Accel fused/paged-KV/prefix-cache/expert-tier/hardware-fit** | **945.35** | **1418.32** |
+| **Final** | **PyTorch 2.16 + batched prefill + shared RoPE tables + batched argmax + explicit close + ChatML + safetensors FastSafeLoader(copyOut=false) + Tensor-first + Accel fused/paged-KV/prefix-cache/expert-tier/hardware-fit** | **988.88** | **1483.62** |
 
 ```text
-prompts_ok=100/100 total_ms=3385 prompt_tokens=1601 out_tokens_approx=3200
-throughput_out_tok_s=945.35 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
+prompts_ok=100/100 total_ms=3236 prompt_tokens=1601 out_tokens_approx=3200
+throughput_out_tok_s=988.88 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
 ```
 
 Pre-publish re-verification `results/bench-216-100-final.log`: 695.80 tok/s (same-machine fluctuation range ≈ 696–946); best log `results/bench-216-100-tensor-fast.log`. See [`doc/BENCHMARK.md`](doc/BENCHMARK.md) for the full comparison and correctness checks.
@@ -137,3 +137,5 @@ Build details and troubleshooting (duplicate fallback registration, truncated ja
 ## License
 
 MIT (see `LICENSE`)
+
+> **Dual-caliber note (honest numbers):** the ~989 tok/s figure for Qwen3-0.6B is **batch=20 aggregate throughput**, not single-stream speed. Single-stream (batch=1): Qwen3-0.6B **106.79 out tok/s**, Qwen3-VL-2B text-only **57.35 out tok/s** (100 real Chinese prompts, maxNew=32, RTX 4060 Laptop). Batch=20 aggregate: 988.88 / 759.37. Logs: `results/bench-real-*.log`; see `doc/BENCHMARK.md`. VL text-only output is currently garbled (mRoPE not yet handled) — its speed reflects compute throughput only.

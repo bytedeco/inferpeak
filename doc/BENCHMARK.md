@@ -43,3 +43,18 @@ ALL_INFERPEAK_BENCH_PASS
 - safetensors 走 `FastSafeLoader`：多线程读、`copyOut=false`、零 JVM `byte[]` 拷贝、CPU 视图 `ZERO_COPY` 绑定后逐张量 H2D。注：FastSafeLoader 的 CUDA `from_blob` 视图是未注册的 host 指针（ATen `getDeviceFromPtr` 抛错），故 CUDA 路径为 CPU fast-load + 一次 H2D，仍是 fast 模式。
 - 复刻加速精髓（`Accel.scala`）：`FusedOps`（rms_norm/silu/cat 融合、QK-norm+RoPE rotate-half、单次 argmax）、`PagedKvCache`（块表+free list+CoW 前缀共享）、`PrefixCache`（16-token 内容哈希块、LRU）、`ExpertTierPlanner`（VRAM 预算 SLRU 放置）、`HardwareFit`（llmfit 式显存规划 + 24576-token slab chunked prefill）；量化按 batch 在 GEMV(decode)/GEMM(prefill) 间分发（`QuantMatrix.dispatchPlan`）。
 - parity：`results/parity-tensor-fast.log` → `ALL_INFERPEAK_PARITY_PASS`（含 hardwareFit/prefix/paged/expertTier/fusedRms 与 fast checkpoint 311 张量）。
+
+## 双口径真实复测（2026-12-25，RTX 4060 Laptop 8GB，100条中文，maxNew=32）
+
+> 重要口径修正：此前 945 tok/s 是 **batch=20 聚合吞吐**（20条并行摊薄权重读取），不是单条速度。batch=1 单流速度见下表，禁止混用。
+
+| 模型 | batch | 口径 | out tok/s | total tok/s | avg ms/条 | 日志 |
+|---|---:|---|---:|---:|---:|---|
+| Qwen3-0.6B | 1 | 单流真实速度 | **106.79** | 160.21 | 299.7 | `results/bench-real-qwen3-06b-b1-100.log` |
+| Qwen3-0.6B | 20 | 聚合吞吐 | 988.88 | 1483.62 | 32.4 | `results/bench-real-qwen3-06b-b20-100.log` |
+| Qwen3-VL-2B 文本-only | 1 | 单流真实速度 | **57.35** | 86.04 | 558.0 | `results/bench-real-qwen3vl-2b-b1-100.log` |
+| Qwen3-VL-2B 文本-only | 20 | 聚合吞吐 | 759.37 | 1139.30 | 42.1 | `results/bench-real-qwen3vl-2b-b20-100.log` |
+
+- 本地实际只有 Qwen3-0.6B 与 Qwen3-VL-2B-Instruct 两个 LLM 权重（无 Qwen3.5 LLM；Wan2.2 为视频模型，未测）。VL 以文本-only 模式压测：`model.language_model.*` 重映射到 Qwen3 文本模块、跳过视觉塔，310 张量全部绑定（missing=0）。
+- **VL 输出质量警告**：VL 文本-only 输出为多语言乱码（warmup 与首/末条均可见），疑似多模态 RoPE（mrope interleaved, section=[24,20,20]）未按标准 1D RoPE 处理所致；速度数字反映的是同等计算量下的吞吐，不代表可用生成质量。Qwen3-0.6B 输出正常（`<think>` 中文）。
+- 复现：`./scripts/run-bench.sh <模型> 32 100 1`（单流）/ `... 20`（聚合）。run-bench 第4参为 batch。
