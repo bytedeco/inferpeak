@@ -1,0 +1,6 @@
+== QVAC SMOKE dir=/home/muller/models/Qwen3-0.6B ==
+Warning: Version of org.bytedeco:qvac-grid could not be found.
+ctor/generate fail a=[/home/muller/models/Qwen3-0.6B] b=[] : java.lang.UnsatisfiedLinkError: /tmp/qvaclib/libjniqvac_grid.so: libtvm_ffi.so: 无法打开共享目标文件: 没有那个文件或目录
+ctor/generate fail a=[] b=[/home/muller/models/Qwen3-0.6B] : java.lang.NoClassDefFoundError: Could not initialize class org.bytedeco.qvac_grid.global.qvac_grid
+ctor/generate fail a=[/home/muller/models/Qwen3-0.6B] b=[/home/muller/models/Qwen3-0.6B] : java.lang.NoClassDefFoundError: Could not initialize class org.bytedeco.qvac_grid.global.qvac_grid
+QVAC_SMOKE_FAIL

@@ -1,0 +1,42 @@
+========= TensorRT Edge-LLM 中文多轮对话压测 =========
+engine dir   : /home/muller/qwen3_vl_2b_kv_engine_stress
+会话数       : 5
+每条轮数     : 2
+maxNewTokens : 32
+warmup/iters : 0/1
+context cache: false
+解码         : 贪心 (temperature=0)
+======================================================
+[15:57:22.733] [INFO] [trtUtils.cpp:120:loadEdgellmPluginLib] TensorRT Edge-LLM plugin: /home/muller/.javacpp/cache/tensorrt-edge-llm-0.12.1-1.5.14-linux-x86_64.jar/org/bytedeco/edgellm/libNvInfer_edgellm_plugin.so
+Exception in thread "main" java.lang.UnsatisfiedLinkError: /home/muller/.javacpp/cache/tensorrt-edge-llm-0.12.1-1.5.14-linux-x86_64.jar/org/bytedeco/edgellm/libjniRuntime.so: /home/muller/.javacpp/cache/tensorrt-edge-llm-0.12.1-1.5.14-linux-x86_64.jar/org/bytedeco/edgellm/libjniRuntime.so: undefined symbol: __fatbinwrap_61f98b63_19_talkerMLPKernels_cu_03520f94_314674
+	at java.base/jdk.internal.loader.NativeLibraries.load(Native Method)
+	at java.base/jdk.internal.loader.NativeLibraries$NativeLibraryImpl.open(NativeLibraries.java:321)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:187)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:129)
+	at java.base/jdk.internal.loader.NativeLibraries.findFromPaths(NativeLibraries.java:249)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:241)
+	at java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2278)
+	at java.base/java.lang.Runtime.loadLibrary0(Runtime.java:822)
+	at java.base/java.lang.System.loadLibrary(System.java:1685)
+	at org.bytedeco.javacpp.Loader.loadLibrary(Loader.java:1832)
+	at org.bytedeco.javacpp.Loader.load(Loader.java:1423)
+	at org.bytedeco.javacpp.Loader.load(Loader.java:1234)
+	at org.bytedeco.javacpp.Loader.load(Loader.java:1210)
+	at org.bytedeco.edgellm.global.Runtime.<clinit>(Runtime.java:59)
+	at java.base/java.lang.Class.forName0(Native Method)
+	at java.base/java.lang.Class.forName(Class.java:547)
+	at org.bytedeco.javacpp.Loader.load(Loader.java:1289)
+	at org.bytedeco.javacpp.Loader.load(Loader.java:1234)
+	at org.bytedeco.javacpp.Loader.load(Loader.java:1210)
+	at org.bytedeco.edgellm.runtime.DeploymentOptions.<clinit>(DeploymentOptions.java:64)
+	at org.bytedeco.edgellm.examples.ChineseChatBenchmark.main(ChineseChatBenchmark.java:353)
+Caused by: java.lang.UnsatisfiedLinkError: /home/muller/.javacpp/cache/edgellm-0.12.1-1.5.14.jar/org/bytedeco/edgellm/linux-x86_64/libjniRuntime.so: /home/muller/.javacpp/cache/edgellm-0.12.1-1.5.14.jar/org/bytedeco/edgellm/linux-x86_64/libjniRuntime.so: undefined symbol: __fatbinwrap_61f98b63_19_talkerMLPKernels_cu_03520f94_314674
+	at java.base/jdk.internal.loader.NativeLibraries.load(Native Method)
+	at java.base/jdk.internal.loader.NativeLibraries$NativeLibraryImpl.open(NativeLibraries.java:321)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:187)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:129)
+	at java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2245)
+	at java.base/java.lang.Runtime.load0(Runtime.java:767)
+	at java.base/java.lang.System.load(System.java:1646)
+	at org.bytedeco.javacpp.Loader.loadLibrary(Loader.java:1779)
+	... 11 more

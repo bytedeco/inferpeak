@@ -122,6 +122,24 @@ throughput_out_tok_s=988.88 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
 
 Pre-publish re-verification `results/bench-216-100-final.log`: 695.80 tok/s (same-machine fluctuation range ≈ 696–946); best log `results/bench-216-100-tensor-fast.log`. See [`doc/BENCHMARK.md`](doc/BENCHMARK.md) for the full comparison and correctness checks.
 
+## Multi-engine serial GPU benchmark — 7 languages × 3 Qwen models (2026-12-25)
+
+RTX 4060 Laptop 8GB · maxNew=32 · zh/en=100, de/ja/ru/es/ko=50 (450 prompts) · serial, one engine at a time.
+
+![i18n benchmark curves](results/i18n-bench/charts.png)
+
+| Model | Mode | inferpeak | llama.cpp | splash | TensorRT-LLM Executor |
+|---|---|---:|---:|---:|---:|
+| Qwen3-0.6B | batch=1 (zh) | **225.34** | 150.43 | 201.61 | **154.13** (conc=1) |
+| Qwen3-0.6B | batch=20 / conc=8 (zh) | 342.39 | 512.25 | 208.18 | **1024.20** (conc=8) |
+| Qwen3.5-0.8B | batch=1 (zh) | N/A¹ | 84.27 | 87.42 | — |
+| Qwen2.5-3B | batch=1 (zh) | — | 36.46 | 77.84 | — |
+| Qwen2.5-3B | batch=20 (zh) | — | 300.76 | 74.90 | — |
+
+¹ Inferpeak 0.8B safetensors (`Qwen3_5ForConditionalGeneration`) not handled; 3B has no local safetensors weights. TensorRT-LLM Executor (rebuilt KV engine, paged KV + in-flight batching): conc=1 154.47 tok/s per-stream (TTFT 207ms), conc=8 1024.20 tok/s aggregate (TTFT 239ms) — the earlier ~5 tok/s was the prefill-only no-KV-cache engine.
+GPT4All: FAIL all cells (SIGSEGV in `decodePrompt`). Inferrax: FAIL (no native `.so`). Edge-LLM: BLOCKED (undefined MLIR symbols, no definition in jar). QVAC: BLOCKED (`libtvm_ffi.so` absent). vLLM 0.6.6: `Qwen3ForCausalLM` unsupported; 0.11/SGLang install blocked by disk ENOSPC. Strata/llmfit: planning frameworks, no decode loop.
+Full 7-language tables, CSV and logs: [`results/i18n-bench/REPORT.md`](results/i18n-bench/REPORT.md), [`results/i18n-bench/RESULTS.md`](results/i18n-bench/RESULTS.md), [`results/i18n-bench/results.csv`](results/i18n-bench/results.csv).
+
 ## Repository layout
 
 ```text

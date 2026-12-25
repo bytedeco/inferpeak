@@ -1,0 +1,115 @@
+==============================================================================
+Qwen3-0.6B 中文对话压测 — TensorRT-LLM Executor (KV cache 自动管理)
+==============================================================================
+model dir   : /home/muller/models/Qwen3-0.6B
+engine dir  : /home/muller/qwen3_0.6b_kv_engine
+engine size : 1.27 GB
+tokenizer   : 纯 Java BPE, vocab=151669
+
+--- Executor / KV cache 配置 ---
+  kv block reuse   : true
+  kv partial reuse : true
+  kv copy-on-prt   : true
+  kv max tokens    : 16384
+  batching type    : INFLIGHT
+  max batch size   : 8
+  chunked context  : true
+  cuda graph decode: true
+
+[TensorRT-LLM][INFO] Engine version 1.2.1 found in the config file, assuming engine(s) built by new builder API.
+[TensorRT-LLM][INFO] Initializing MPI with thread mode 3
+[TensorRT-LLM][INFO] Initialized MPI
+[TensorRT-LLM][INFO] Refreshed the MPI local session
+[TensorRT-LLM][INFO] MPI size: 1, MPI local size: 1, rank: 0
+[TensorRT-LLM][INFO] Rank 0 is using GPU 0
+[TensorRT-LLM][INFO] TRTGptModel maxNumSequences: 8
+[TensorRT-LLM][INFO] TRTGptModel maxBatchSize: 8
+[TensorRT-LLM][INFO] TRTGptModel maxBeamWidth: 1
+[TensorRT-LLM][INFO] TRTGptModel maxSequenceLen: 2048
+[TensorRT-LLM][INFO] TRTGptModel maxDraftLen: 0
+[TensorRT-LLM][INFO] TRTGptModel mMaxAttentionWindowSize: (2048) * 28
+[TensorRT-LLM][INFO] TRTGptModel enableTrtOverlap: 0
+[TensorRT-LLM][INFO] TRTGptModel normalizeLogProbs: 1
+[TensorRT-LLM][INFO] TRTGptModel maxNumTokens: 2048
+[TensorRT-LLM][INFO] TRTGptModel maxInputLen: 2047  = maxSequenceLen - 1 since chunked context is enabled
+[TensorRT-LLM][INFO] TRTGptModel If model type is encoder, maxInputLen would be reset in trtEncoderModel to maxInputLen: 2048 = maxSequenceLen.
+[TensorRT-LLM][INFO] Capacity Scheduler Policy: MAX_UTILIZATION
+[TensorRT-LLM][INFO] Context Chunking Scheduler Policy: EQUAL_PROGRESS
+[TensorRT-LLM][INFO] Loaded engine size: 1207 MiB
+[TensorRT-LLM][INFO] Engine load time 957 ms
+[TensorRT-LLM][INFO] Inspecting the engine to identify potential runtime issues...
+[TensorRT-LLM][INFO] The profiling verbosity of the engine does not allow this analysis to proceed. Re-build the engine with 'detailed' profiling verbosity to get more diagnostics.
+[TensorRT-LLM][INFO] [MemUsageChange] Allocated 669.50 MiB for execution context memory.
+[TensorRT-LLM][INFO] gatherContextLogits: 0
+[TensorRT-LLM][INFO] gatherGenerationLogits: 0
+[TensorRT-LLM][INFO] [MS] Running engine with multi stream info
+[TensorRT-LLM][INFO] [MS] Number of aux streams is 1
+[TensorRT-LLM][INFO] [MS] Number of total worker streams is 2
+[TensorRT-LLM][INFO] [MS] The main stream provided by execute/enqueue calls is the first worker stream
+[TensorRT-LLM][INFO] [MemUsageChange] TensorRT-managed allocation in IExecutionContext creation: CPU +0, GPU +0, now: CPU 0, GPU 1137 (MiB)
+[TensorRT-LLM][INFO] [MemUsageChange] Allocated 4.83 MB GPU memory for runtime buffers.
+[TensorRT-LLM][INFO] [MemUsageChange] Allocated 23.94 MB GPU memory for decoder.
+[TensorRT-LLM][INFO] Memory usage when calculating max tokens in paged kv cache: total: 7.67 GiB, available: 5.14 GiB
+[TensorRT-LLM][INFO] Blocks per window size:
+[TensorRT-LLM][INFO] [windowSize=2048] {.primaryBlocks=256, .secondayBlocks=292}
+[TensorRT-LLM][INFO] Max KV cache blocks per sequence: 32 [window size=2048], tokens per block=64, primary blocks=256, secondary blocks=292, max sequence length=2048
+[TensorRT-LLM][INFO] Number of tokens per block: 64.
+[TensorRT-LLM][INFO] [MemUsageChange] Allocated 1.75 GiB for max tokens in paged KV cache (16384).
+[TensorRT-LLM][INFO] CacheTransceiver is disabled.
+dialogues   : 100 条互不相同的中文提问
+max_new     : 32 tokens/条
+预热中... 完成 (0.5 s)
+
+  进度 20/100
+  进度 40/100
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+  进度 60/100
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+  进度 80/100
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+[TensorRT-LLM][WARNING] The event queue has reached the max size of 64. Events have been discarded.
+  进度 100/100
+
+==============================================================================
+压测结果 — Executor + KV cache (自动 paged / block reuse)
+==============================================================================
+对话总数              : 100 条 (成功 100, 失败 0)
+并发 (max batch)      : 8 (峰值在飞 8)
+墙钟时间              : 3.12 s
+prompt tokens 总数    : 1909
+生成 token 总数       : 3200 (平均 32.0 token/条)
+
+聚合吞吐              : 1024.20 token/s
+对话吞吐              : 32.01 对话/s
+单流 token 速率       : 134.14 token/s
+
+TTFT      mean/p50/p90/p99 : 239.3 / 233.4 / 256.1 / 285.7 ms
+TPOT      mean/p50/p90/p99 : 0.0 / 0.0 / 0.0 / 0.0 ms/token
+单条对话  mean/p50/p90/p99 : 239 / 233 / 256 / 286 ms
+
+显存峰值              : 4.63 GB
+
+------------------------------------------------------------------------------
+真实中文输出抽样 (前 5 条)
+------------------------------------------------------------------------------
+Q: 请用一句话解释机器学习是什么。
+   -> 32 tok, TTFT 276 ms, 总计 276 ms
+Q: 简单介绍一下机器学习。
+   -> 32 tok, TTFT 287 ms, 总计 287 ms
+Q: 机器学习有什么主要特点？
+   -> 32 tok, TTFT 286 ms, 总计 286 ms
+Q: 学习机器学习需要注意什么？
+   -> 32 tok, TTFT 285 ms, 总计 285 ms
+Q: 机器学习的常见误区有哪些？
+   -> 32 tok, TTFT 284 ms, 总计 284 ms
+
+详细结果已写入: /home/muller/IdeaProjects/TensorRT-LLM-Javacpp-Bridge/engines/bench_200_zh_executor_conc8.json
+BENCH PASSED
+[TensorRT-LLM][INFO] Refreshed the MPI local session

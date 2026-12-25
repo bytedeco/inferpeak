@@ -120,6 +120,24 @@ throughput_out_tok_s=988.88 / avg_ms_per_prompt=33.9 / ALL_INFERPEAK_BENCH_PASS
 
 发布前复验 `results/bench-216-100-final.log`：695.80 tok/s（同机波动区间约 696–946）；最佳日志 `results/bench-216-100-tensor-fast.log`；完整对比与正确性核对见 [`doc/BENCHMARK.md`](doc/BENCHMARK.md)。
 
+## 多引擎串行 GPU 压测 — 7 语言 × 3 个 Qwen 模型（2026-12-25）
+
+RTX 4060 Laptop 8GB · maxNew=32 · 中/英各 100、德/日/俄/西/韩各 50（共 450 条）· 串行单引擎。
+
+![多语言压测曲线](results/i18n-bench/charts.png)
+
+| 模型 | 口径 | inferpeak | llama.cpp | splash | TensorRT-LLM Executor |
+|---|---|---:|---:|---:|---:|
+| Qwen3-0.6B | batch=1（中文） | **225.34** | 150.43 | 201.61 | **154.13**（conc=1） |
+| Qwen3-0.6B | batch=20 / conc=8（中文） | 342.39 | 512.25 | 208.18 | **1024.20**（conc=8） |
+| Qwen3.5-0.8B | batch=1（中文） | N/A¹ | 84.27 | 87.42 | — |
+| Qwen2.5-3B | batch=1（中文） | — | 36.46 | 77.84 | — |
+| Qwen2.5-3B | batch=20（中文） | — | 300.76 | 74.90 | — |
+
+¹ Inferpeak 0.8B safetensors（`Qwen3_5ForConditionalGeneration`）未处理；3B 无本地 safetensors 权重。TensorRT-LLM Executor（今日重建 KV 引擎，paged KV + in-flight batching）：conc=1 单流 154.47 tok/s（TTFT 207ms），conc=8 聚合 1024.20 tok/s（TTFT 239ms）——此前约 5 tok/s 是无 KV 的 prefill-only 引擎，非资源竞争。
+GPT4All：全部 FAIL（`decodePrompt` SIGSEGV）。Inferrax：FAIL（无原生 `.so`）。Edge-LLM：阻塞（MLIR 符号无定义）。QVAC：阻塞（缺 `libtvm_ffi.so`）。vLLM 0.6.6 不支持 `Qwen3ForCausalLM`；0.11/SGLang 安装因磁盘空间不足（ENOSPC）未完成。Strata/llmfit 为规划框架，无自有 decode 循环。
+7 语言全表、CSV 与日志见 [`results/i18n-bench/REPORT.md`](results/i18n-bench/REPORT.md)、[`results/i18n-bench/RESULTS.md`](results/i18n-bench/RESULTS.md)、[`results/i18n-bench/results.csv`](results/i18n-bench/results.csv)。
+
 ## 目录
 
 ```text

@@ -1,0 +1,28 @@
+# Non-runnable engines audit (2026-12-25, RTX 4060 Laptop 8GB)
+inferrax 0.1.0-1.5.14: jar contains NO .so; class NativeInferraxJNI fails: "native library not found: libinferrax_jni". Harness InferraxI18nBench smoke exit=1 (/tmp/ifx-smoke.log). No libinferrax* found under ~/.m2, ~/.javacpp, ~/IdeaProjects (find maxdepth 6).
+strata 0.2.37-1.5.14: packages org.bytedeco.strata.mgpu (DeviceLoad/Tier/LayerSplit/PlanInput...) and ling32 planning types. Planning/geometry framework; no causal-LM generate/decode loop found in class listing.
+llmfit 1.1.27-1.5.14: classes PlannedWorkload/PlanRequest/ClusterPlan/Leaderboard*/Provider* (LlamaCppProvider/VllmProvider/Ollama...). Workload sizing/calibration framework; delegates inference to providers, no own decode loop.
+tensorrt-edge-llm 0.12.1-1.5.14: runtime classes exist (LLMRankRuntime etc.) but required engine artifact /home/muller/qwen3_0.6b_edge_engine ABSENT (find *edge*engine* empty).
+qvac-grid 0.1.0-1.5.14: QvacEngine/qvg_engine classes exist but sm89 artifacts absent (/tmp/qvac-src missing, grid-sm89-work not found on this box except stale build deps).
+tensorrt_llm 1.2.1-1.5.14: bridge project /home/muller/IdeaProjects/TensorRT-LLM-Javacpp-Bridge has ZhChatBenchmark.java; engine engines/qwen3-0.6b-full.engine (prefill-only fixed-512 design per its javadoc). To be smoke-run AFTER serial matrix (GPU contention avoidance).
+inferpeak Qwen3.5-0.8B safetensors: QwenPipeline fails "mat2 is on cpu, different from other tensors on cuda:0" (Qwen3_5ForConditionalGeneration arch not handled) -> 0.8B inferpeak = N/A documented; GGUF path used for other engines.
+Compiled from "InferenceResponse.java"
+public final class org.bytedeco.llmfit.InferenceResponse implements java.lang.AutoCloseable {
+  public org.bytedeco.llmfit.InferenceResponse(long);
+  public static org.bytedeco.llmfit.InferenceResponse wrap(long);
+  public static native long nbInferenceResponseFromJson(java.lang.String);
+  public static native java.lang.String nbInferenceResponseTypeName(long);
+  public static native java.lang.String nbInferenceResponseToJson(long);
+  public static native void nb_inference_response_delete(long);
+  public static native void nbInferenceResponseDelete(java.lang.String);
+  public static final org.bytedeco.llmfit.SanitizationReason SpecDecodeDraft;
+Compiled from "InferenceRuntime.java"
+public final class org.bytedeco.llmfit.InferenceRuntime extends java.lang.Enum<org.bytedeco.llmfit.InferenceRuntime> {
+  public static final org.bytedeco.llmfit.InferenceRuntime LlamaCpp;
+  public static final org.bytedeco.llmfit.InferenceRuntime Mlx;
+  public static final org.bytedeco.llmfit.InferenceRuntime Vllm;
+  public static final org.bytedeco.llmfit.InferenceRuntime BitNet;
+  public static final org.bytedeco.llmfit.InferenceRuntime Unsupported;
+  public static org.bytedeco.llmfit.InferenceRuntime[] values();
+  public static org.bytedeco.llmfit.InferenceRuntime valueOf(java.lang.String);
+  public static org.bytedeco.llmfit.InferenceRuntime from(int);
