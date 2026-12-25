@@ -140,3 +140,4 @@ splash,qwen3.5-0.8b,ja,20,89.6,145.78,50/50,17622,352.4,True,splash-qwen3.5-0.8b
 splash,qwen3.5-0.8b,ru,20,89.85,148.87,50/50,17418,348.4,True,splash-qwen3.5-0.8b-ru-b20.log
 splash,qwen3.5-0.8b,es,20,105.26,176.51,50/50,15030,300.6,True,splash-qwen3.5-0.8b-es-b20.log
 splash,qwen3.5-0.8b,ko,20,98.81,164.16,50/50,15869,317.4,True,splash-qwen3.5-0.8b-ko-b20.log
+edge,qwen3-0.6b,zh,1,167.8,,40/40,23120,578.0,True,edge-qwen3-0.6b-zh-formal.log

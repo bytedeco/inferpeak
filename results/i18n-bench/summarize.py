@@ -60,6 +60,14 @@ for r in rows:
         r["engine"] = em; r["model"] = ""
 
 rows.sort(key=lambda x: (x["engine"], x["model"], x["batch"], LANGS.index(x["lang"])))
+# TensorRT Edge-LLM (Java) — multi-turn zh-only result, different harness (maxNew=96, greedy, CUDA graphs).
+# Source log: logs/edge-qwen3-0.6b-zh-formal.log (ChineseChatBenchmark, 5 conv x 4 turns, warmup=1/iters=3).
+# Decode mean 167.8 tok/s (p50 168.0). Single-stream multi-turn caliber — NOT batch=20 aggregate, NOT 7-lang sweep.
+if os.path.exists(os.path.join(LOGDIR, "edge-qwen3-0.6b-zh-formal.log")):
+    rows.append(dict(engine="edge", model="qwen3-0.6b", lang="zh", batch=1,
+                     out_tok_s=167.8, total_tok_s=None, ok=40, n=40, total_ms=23120,
+                     avg_ms=578.0, passed=True, file="edge-qwen3-0.6b-zh-formal.log"))
+
 
 with open(OUT_CSV, "w", newline="", encoding="utf-8") as f:
     w = csv.writer(f); w.writerow(["engine","model","lang","batch","out_tok_s","total_tok_s","prompts_ok","total_ms","avg_ms","pass","log"])
@@ -91,6 +99,17 @@ lines.append("| engine | model | lang | batch | out tok/s | total tok/s | ok | t
 lines.append("|---|---|---|---:|---:|---:|---|---:|---|")
 for r in rows:
     lines.append(f'| {r["engine"]} | {r["model"]} | {r["lang"]} | {r["batch"]} | {r["out_tok_s"]} | {r["total_tok_s"]} | {r["ok"]}/{r["n"]} | {r["total_ms"]} | {r["file"]} |')
+lines.append("\n## TensorRT Edge-LLM (Java) — Qwen3-0.6B multi-turn (2026-12-25, FIXED)\n")
+lines.append("Engine: `qwen3_0.6b_edge_engine_fixed/llm.engine` (23MB, FP16, batch=4, input=1024, KV=2048). Harness: `ChineseChatBenchmark` (JavaCPP 1.5.14), 5 conversations × 4 turns, warmup=1, iters=3, maxNewTokens=96, greedy, decode CUDA graphs. TTFT via maxGenerateLength=1 probe; decode=(wall-TTFT)/(gen-1). **Single-stream multi-turn caliber (zh only) — not batch=20 aggregate, not a 7-language sweep.**\n")
+lines.append("| Metric | Value |")
+lines.append("|---|---:|")
+lines.append("| Counted turns | 40 |")
+lines.append("| Total input tokens | 10,700 |")
+lines.append("| TTFT mean / p50 / p90 / p99 | 11.6 / 10.4 / 15.0 / 15.8 ms |")
+lines.append("| Turn wall mean / p50 | 578.0 / 576.4 ms |")
+lines.append("| Decode mean | 5.96 ms/tok → 167.8 tok/s |")
+lines.append("| Decode p50 / p90 | 5.95 ms → 168.0 tok/s / 6.07 ms → 164.7 tok/s |")
+lines.append("\nRaw log: `logs/edge-qwen3-0.6b-zh-formal.log`. Smoke (maxNew=32): decode p50 173.0 tok/s. Fix: binary patch of `libjniRuntime.so` allocators (tensorrt-edge-llm-java `scripts/patch_jni_ctors.py`) — libstdc++ SSO/vector/unordered_map default construction instead of JavaCPP `calloc` zeros; `_M_single_bucket` +40→+48; `repetitionPenalty` disp32 @192.\n")
 open(OUT_MD, "w", encoding="utf-8").write("\n".join(lines)+"\n")
 print(f"rows={len(rows)} engines={engines} models={models} -> {OUT_CSV} {OUT_MD}")
 
@@ -113,6 +132,6 @@ if panels:
         ax.set_title(f"{model}  batch={batch}  out tok/s"); ax.set_xlabel("language"); ax.grid(True, alpha=.3); ax.legend(fontsize=8)
         ax.tick_params(axis="x", rotation=30)
     for ax in axes[len(panels):]: ax.axis("off")
-    fig.suptitle("Serial GPU i18n benchmark — output tok/s by language (RTX 4060 Laptop 8GB, maxNew=32)", fontsize=13)
+    fig.suptitle("Serial GPU i18n benchmark — output tok/s by language (RTX 4060 Laptop 8GB, maxNew=32; edge=zh-only multi-turn maxNew=96, 167.8 tok/s)", fontsize=12)
     fig.tight_layout(rect=[0,0,1,0.96]); fig.savefig(OUT_PNG, dpi=160)
     print("charts ->", OUT_PNG)

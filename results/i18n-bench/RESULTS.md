@@ -25,6 +25,7 @@ Hardware: RTX 4060 Laptop 8GB | maxNew=32 | prompts zh/en=100, de/ja/ru/es/ko=50
 
 | Engine | 中文 ZH | 英文 EN | 德文 DE | 日文 JA | 俄文 RU | 西班牙文 ES | 韩文 KO |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| edge | 167.80 | — | — | — | — | — | — |
 | gpt4all | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL |
 | inferpeak | 225.34 | 249.98 | 247.52 | 248.68 | 245.51 | 246.95 | 239.06 |
 | inferrax | FAIL | — | — | — | — | — | — |
@@ -201,11 +202,11 @@ Hardware: RTX 4060 Laptop 8GB | maxNew=32 | prompts zh/en=100, de/ja/ru/es/ko=50
 | splash | qwen3.5-0.8b | ru | 20 | 89.85 | 148.87 | 50/50 | 17418 | splash-qwen3.5-0.8b-ru-b20.log |
 | splash | qwen3.5-0.8b | es | 20 | 105.26 | 176.51 | 50/50 | 15030 | splash-qwen3.5-0.8b-es-b20.log |
 | splash | qwen3.5-0.8b | ko | 20 | 98.81 | 164.16 | 50/50 | 15869 | splash-qwen3.5-0.8b-ko-b20.log |
+| edge | qwen3-0.6b | zh | 1 | 167.8 | None | 40/40 | 23120 | edge-qwen3-0.6b-zh-formal.log |
 
 ## TensorRT Edge-LLM (Java) — Qwen3-0.6B multi-turn (2026-12-25, FIXED)
 
-Engine: `/home/muller/qwen3_0.6b_edge_engine_fixed/llm.engine` (23,474,924 B, FP16, batch=4, input=1024, KV capacity=2048, 28 layers, hidden 1024, 8 KV heads ×128).
-Harness: `ChineseChatBenchmark` (JavaCPP 1.5.14, GraalVM JDK 25), 5 conversations × 4 turns, warmup=1, iters=3, maxNewTokens=96, greedy, decode CUDA graphs captured. TTFT measured via maxGenerateLength=1 probe; decode = (wall−TTFT)/(gen−1).
+Engine: `qwen3_0.6b_edge_engine_fixed/llm.engine` (23MB, FP16, batch=4, input=1024, KV=2048). Harness: `ChineseChatBenchmark` (JavaCPP 1.5.14), 5 conversations × 4 turns, warmup=1, iters=3, maxNewTokens=96, greedy, decode CUDA graphs. TTFT via maxGenerateLength=1 probe; decode=(wall-TTFT)/(gen-1). **Single-stream multi-turn caliber (zh only) — not batch=20 aggregate, not a 7-language sweep.**
 
 | Metric | Value |
 |---|---:|
@@ -216,6 +217,5 @@ Harness: `ChineseChatBenchmark` (JavaCPP 1.5.14, GraalVM JDK 25), 5 conversation
 | Decode mean | 5.96 ms/tok → 167.8 tok/s |
 | Decode p50 / p90 | 5.95 ms → 168.0 tok/s / 6.07 ms → 164.7 tok/s |
 
-Smoke (turns=2, maxNew=32): decode p50 173.0 tok/s. Raw log: `logs/edge-qwen3-0.6b-zh-formal.log`.
-Fix: binary patch of `libjniRuntime.so` allocators in tensorrt-edge-llm-java (`scripts/patch_jni_ctors.py`) — proper libstdc++ SSO string/vector/unordered_map default construction instead of JavaCPP `calloc` zeros; corrected `_M_single_bucket` offset (+40→+48) and `repetitionPenalty` disp32 store @192.
+Raw log: `logs/edge-qwen3-0.6b-zh-formal.log`. Smoke (maxNew=32): decode p50 173.0 tok/s. Fix: binary patch of `libjniRuntime.so` allocators (tensorrt-edge-llm-java `scripts/patch_jni_ctors.py`) — libstdc++ SSO/vector/unordered_map default construction instead of JavaCPP `calloc` zeros; `_M_single_bucket` +40→+48; `repetitionPenalty` disp32 @192.
 
