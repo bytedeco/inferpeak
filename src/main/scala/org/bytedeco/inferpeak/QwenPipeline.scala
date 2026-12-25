@@ -38,6 +38,15 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
   var fusedReady: Boolean = false
   var fusedInitDone: Boolean = false
   var fusedHold: Array[Tensor] = Array.empty
+  // Enterprise-hardened JavaCPP DenseKvCache (llm.kvcache): ONE persistent
+  // preallocated pool reused across prompts via rewind (no per-prompt alloc,
+  // no cat in the hot loop). INFERPEAK_KV=enterprise (opt-in, measured
+  // 2026-12-25: 23.6 tok/s heads-geom / 27.2 tok/s kv-geom single-stream on
+  // Qwen3-0.6B) | auto (default: fused INT8 first, 271.7 tok/s; enterprise
+  // code path retained for A/B). INFERPEAK_KV_GEOM=heads (default) | kv.
+  var entKv: DenseKvBridge = null
+  var entKvFailed: Boolean = false
+  var entKvHeadsGeom: Int = 0
 
   def open(): Unit =
     cudaAvailable =
@@ -232,8 +241,12 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     val cosT = buildTable(true)
     val sinT = buildTable(false)
 
+    val kvModeEarly = sys.env.getOrElse("INFERPEAK_KV", "auto").toLowerCase(java.util.Locale.ROOT)
+    val entActive = batchSize == 1 && kvModeEarly == "enterprise"
     // ---- fused INT8 single-stream path (inferrax/strata essence: ONE JNI
     // call per token, INT8 GEMV). batchSize==1 only; batched path unchanged.
+    // In enterprise-KV mode skip it entirely: its INT8 copies + CUDA graph
+    // would co-reside with the DenseKvCache pool and OOM an 8GB card.
     try
       val firstInit = !fusedInitDone
       fusedInitDone = true
@@ -241,7 +254,7 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
         oB.forall(_ == null) && gateB.forall(_ == null) && upB.forall(_ == null) && downB.forall(_ == null)
       val dtName = try embedW.scalar_type().toString catch case _: Throwable => ""
       val bf16ok = dtName.contains("BFloat")
-      if firstInit && cudaAvailable && batchSize == 1 && headDim == 128 && noBias && bf16ok && embedW.is_cuda() && FusedNative.available then
+      if firstInit && !entActive && cudaAvailable && batchSize == 1 && headDim == 128 && noBias && bf16ok && embedW.is_cuda() && FusedNative.available then
         def cptr(t: Tensor): Long =
           val c = t.contiguous()
           if c != t then fusedHold = fusedHold :+ c
@@ -364,13 +377,78 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
       val V = logits.size(1)
       val l3 = logits.view(B.toLong, T.toLong, V); closeQ(logits); l3
 
+    val kvMode = sys.env.getOrElse("INFERPEAK_KV", "auto").toLowerCase(java.util.Locale.ROOT)
+    val kvGeomKv = sys.env.getOrElse("INFERPEAK_KV_GEOM", "heads").equalsIgnoreCase("kv")
+    def ensureEntKv(capNeed: Int): DenseKvBridge =
+      val geomHeads = if kvGeomKv then nKv else nHeads
+      if entKv == null then
+        var cap0 = 256
+        while cap0 < capNeed do cap0 *= 2
+        entKv = new DenseKvBridge(nLayers, geomHeads, headDim, cap0, device, sampleDt)
+        entKvHeadsGeom = geomHeads
+        // nHeads geometry -> repeatKv path; kv geometry -> native GQA broadcast.
+        try model.setKvCacheHeads(geomHeads) catch case _: Throwable => ()
+        println(s"[entkv] DenseKvCache pool layers=$nLayers geomHeads=$geomHeads headDim=$headDim cap=$cap0 ${entKv.describe}")
+      entKv
+    def nextFromHidden(hstate: Tensor, tLast: Int): Int =
+      val row = hstate.select(0L, 0L).select(0L, tLast.toLong)
+      val r2 = row.reshape(1L, hidden.toLong)
+      val lg = torch.mm(r2, lmWt); r2.close(); row.close()
+      def argmaxRow(m: Tensor): Int =
+        val sel = m.select(0L, 0L); val am = torch.argmax(sel); sel.close()
+        try am.item_long().toInt finally am.close()
+      if lmB != null then { val lb = lg.add(lmB); lg.close(); try argmaxRow(lb) finally lb.close() }
+      else { try argmaxRow(lg) finally lg.close() }
+    def enterpriseGen(ids0: Array[Int]): Array[Int] =
+      val need = ids0.length + maxNew + 4
+      val bridge = ensureEntKv(need)
+      bridge.reuseForNext()
+      bridge.ensure(need)
+      val pastK = bridge.pastK; val pastV = bridge.pastV
+      val gen = scala.collection.mutable.ArrayBuffer.empty[Int]
+      val idsT = flatIds(ids0.map(_.toLong)).reshape(1L, ids0.length.toLong)
+      val emb = model.model().embed_tokens.forward(idsT); idsT.close()
+      val r0 = model.model().forwardCached(emb, 0L, pastK, pastV); emb.close()
+      if r0.newKs != null then r0.newKs.foreach(closeQ)
+      if r0.newVs != null then r0.newVs.foreach(closeQ)
+      val hid0 = r0.hiddenOrLogits
+      bridge.advanceTo(ids0.length)
+      var nxt = nextFromHidden(hid0, ids0.length - 1); hid0.close()
+      gen += nxt
+      var pos = ids0.length
+      while gen.length < maxNew && !eosSet.contains(nxt) do
+        val one = flatIds(Array(nxt.toLong)).reshape(1L, 1L)
+        val e1 = model.model().embed_tokens.forward(one); one.close()
+        val rr = model.model().forwardCached(e1, pos.toLong, pastK, pastV); e1.close()
+        if rr.newKs != null then rr.newKs.foreach(closeQ)
+        if rr.newVs != null then rr.newVs.foreach(closeQ)
+        val hh = rr.hiddenOrLogits
+        bridge.advanceTo(pos + 1)
+        nxt = nextFromHidden(hh, 0); hh.close()
+        gen += nxt; pos += 1
+      try System.gc() catch case _: Throwable => ()
+      reclaimLight()
+      gen.toArray
+
     try
       var chunkStart = 0
       while chunkStart < prompts.length do
         val chunk = prompts.slice(chunkStart, math.min(prompts.length, chunkStart + batchSize))
         val B = chunk.length
         val ids0 = encode(chunk(0))
-        if fusedReady && B == 1 && ids0.nonEmpty then
+        var entDone = false
+        if B == 1 && ids0.nonEmpty && kvMode == "enterprise" && !entKvFailed then
+          try
+            val arrE = enterpriseGen(ids0)
+            allGen += arrE.length; allPrompt += ids0.length
+            allAnswers += (if arrE.isEmpty then "" else decode(arrE))
+            chunkStart += B; entDone = true
+          catch
+            case t: Throwable =>
+              entKvFailed = true
+              println(s"[entkv] enterprise KV path failed (${t.getClass.getSimpleName}: ${t.getMessage}), falling back to legacy fused/manual")
+        if entDone then ()
+        else if fusedReady && B == 1 && ids0.nonEmpty then
           val capN = ids0.length + maxNew + 4
           if FusedNative.resizeKV(capN) != 0 then throw new IllegalStateException("[fused] resizeKV failed")
           var posN = 0
@@ -576,6 +654,7 @@ final class QwenPipeline(val dir: Path) extends AutoCloseable:
     try torch.emptyCache() catch case _: Throwable => ()
 
   override def close(): Unit =
+    try if entKv != null then { println(s"[entkv] close ${entKv.describe}"); entKv.close(); entKv = null } catch case _: Throwable => ()
     try FusedNative.free() catch case _: Throwable => ()
     try if fastTok != null then fastTok.close() catch case _: Throwable => ()
     try if nativeTok != null then nativeTok.close() catch case _: Throwable => ()

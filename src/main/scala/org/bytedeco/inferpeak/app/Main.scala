@@ -2,6 +2,10 @@ package org.bytedeco.inferpeak.app
 
 import java.nio.file.Path
 import org.bytedeco.inferpeak.*
+import org.bytedeco.pytorch.Device
+import org.bytedeco.pytorch.global.torch
+import org.bytedeco.pytorch.llm.transformers.PretrainedConfig
+import org.bytedeco.pytorch.llm.transformers.modeling.{GlmForCausalLM, LlamaForCausalLM}
 
 object Prompts100:
   val all: List[String] = List(
@@ -141,8 +145,8 @@ object Parity:
     // scheduler continuous batching
     val sch = Scheduler.create(151936, List(151645), 4096, 4, 64, 8)
     sch.submit("a", Array(1, 2, 3), 4); sch.submit("b", Array(1, 2, 4), 4)
-    val feeds = sch.plan(); println(s"feeds=${feeds.map(f => s"${f.id}:${f.toks.length}:${f.emit}").mkString(",")}")
-    val evs = sch.commit(Map("a" -> 10, "b" -> 151645))
+    val feeds = sch.plan(); println(s"feeds=${feeds.map(f => s"${f.id}:${f.toks.size(0)}:${f.emit}").mkString(",")}"); assert(feeds.forall(_.toks.scalar_type().toString.contains("Long")))
+    val evs = sch.commit(Map("a" -> 10, "b" -> 151645)); feeds.foreach(f => f.toks.close())
     println(s"events=$evs stats=${sch.statsJson}")
     // multimodal lcp + snapshots
     println(s"multimodalLcp=${Scheduler.multimodalLcp(Array(1, 2, 3), Array(0L, 3L, 7L), Array(1, 2, 9), Array(0L, 3L, 7L))}")
@@ -169,8 +173,9 @@ object Parity:
     val (rh, rw) = Vision.smartResize(100, 200, 32, 65536, 4194304)
     println(s"vision smartResize=${rh}x${rw} mrope=${Vision.mropeAxisBits(Array(8, 8, 8), false, 16).mkString(",")}")
     val mm = PromptMultimodal.build(10, Array(ImageSpan(2, 64, Array(1, 8, 8))), 2, Array(8, 8, 8), false, 16)
-    println(s"vision multimodal empty=${mm.isEmpty} ropeDelta=${mm.ropeDelta} keys=${mm.keys.length}")
-    assert(!mm.isEmpty && mm.positions.length == 18)
+    println(s"vision multimodal empty=${mm.isEmpty} ropeDelta=${mm.ropeDelta} keys=${mm.keys.length} pos=${mm.positionCount}")
+    assert(!mm.isEmpty && mm.positionCount == 18)
+    mm.close()
     println(s"ui visible=${Ui.visibleLen("\u001b[31mhi\u001b[0m")} trunc=${Ui.truncateAnsi("hello world", 8)} bytes=${Ui.fmtBytes(1536)} num=${Ui.fmtNum(1234567)} clock=${Ui.clockHms(3661)} tokS=${Ui.computeTokS(11, 2000.0, 500.0, true)} spark=${Ui.sparklineLevels(Array(0.0, 5.0, 10.0), 3).mkString(",")}")
     assert(Ui.visibleLen("\u001b[31mhi\u001b[0m") == 2)
     assert(math.abs(Ui.computeTokS(11, 2000.0, 500.0, true) - (10.0 / 1.5)) < 1e-9)
@@ -232,10 +237,116 @@ object Parity:
       xin.close(); lp.close()
       ck.close()
 
+    // ==== five-family pipelines (Mistral / GLM / DeepSeek / MiniMax / Kimi) ====
+    val cpu = new Device(torch.kCPU())
+    def tinyCfg(sliding: Int): PretrainedConfig =
+      PretrainedConfig.builder()
+        .vocabSize(64).hiddenSize(32).intermediateSize(64).numHiddenLayers(2)
+        .numAttentionHeads(4).numKeyValueHeads(2).headDim(8).maxPositionEmbeddings(128)
+        .rmsNormEps(1e-6).ropeTheta(10000.0).tieWordEmbeddings(false).attentionBias(false)
+        .slidingWindow(sliding).eosTokenId(63).build()
+    org.bytedeco.pytorch.global.torch.manual_seed(7L)
+    { // Mistral: tiny Llama-backbone cached decode, finite logits, right shape
+      val c = tinyCfg(0); val bb = new LlamaForCausalLM(c)
+      val pipe = new MistralPipeline(null); pipe.initModel(c, bb, cpu)
+      val prompt = Array(1, 2, 3, 4)
+      val ids = pipe.decodeLoop(prompt, 3, (t, pos) => pipe.forwardCachedStep(t, pos))
+      println(s"mistral tiny decode=${ids.mkString(",")} describe=${pipe.describe}")
+      assert(ids.length == 3 && ids.forall(i => i >= 0 && i < 64))
+      pipe.close()
+    }
+    { // Mistral sliding-window guard: pos beyond window must refuse, not hallucinate
+      val c = tinyCfg(4); val bb = new LlamaForCausalLM(c)
+      val pipe = new MistralPipeline(null); pipe.initModel(c, bb, cpu)
+      var refused = false
+      try pipe.decodeLoop(Array(1, 2, 3, 4, 5, 6), 2, (t, pos) => pipe.forwardCachedStep(t, pos))
+      catch case e: IllegalStateException => refused = e.getMessage.contains("sliding_window")
+      println(s"mistral sliding-window guard refused=$refused")
+      assert(refused); pipe.close()
+    }
+    { // GLM: tiny cached decode on real GlmForCausalLM (FusedSwiGLU MLP)
+      val c = tinyCfg(0); val gm = new GlmForCausalLM(c)
+      val pipe = new GlmPipeline(null); pipe.initModel(c, gm, cpu)
+      val ids = pipe.decodeLoop(Array(5, 6, 7), 3, (t, pos) => pipe.forwardCachedStep(t, pos))
+      println(s"glm tiny decode=${ids.mkString(",")} describe=${pipe.describe}")
+      assert(ids.length == 3 && ids.forall(i => i >= 0 && i < 64))
+      pipe.close()
+    }
+    { // DeepSeek dense: tiny Llama backbone path
+      val c = tinyCfg(0); val bb = new LlamaForCausalLM(c)
+      val pipe = new DeepSeekPipeline(null); pipe.initModel(c, bb, null, cpu, 0, 0)
+      val ids = pipe.decodeLoop(Array(2, 4, 6), 2, (t, pos) => pipe.forwardCachedStep(t, pos))
+      println(s"deepseek-dense tiny decode=${ids.mkString(",")} describe=${pipe.describe}")
+      assert(ids.length == 2); pipe.close()
+    }
+    { // DeepSeek MoE: sigmoid routing + correction bias + shared expert, Tensor FFN
+      val c = tinyCfg(0); val bb = new LlamaForCausalLM(c)
+      val H = 32; val I = 16; val E = 4
+      def filled(n: Int, v: Float): org.bytedeco.pytorch.Tensor = Tensors.tensorOfFloats(Array.fill(n)(v))
+      def filled2(r: Int, c: Int, v: Float): org.bytedeco.pytorch.Tensor = filled(r * c, v).reshape(r.toLong, c.toLong)
+      val mw = new java.util.LinkedHashMap[String, org.bytedeco.pytorch.Tensor]()
+      mw.put("model.layers.0.mlp.gate.weight", filled2(E, H, 0.01f))
+      mw.put("model.layers.0.mlp.e_score_correction_bias", filled(E, 0.0f))
+      for e <- 0 until E do
+        mw.put(s"model.layers.0.mlp.experts.$e.gate_proj.weight", filled2(I, H, 0.02f))
+        mw.put(s"model.layers.0.mlp.experts.$e.up_proj.weight", filled2(I, H, 0.02f))
+        mw.put(s"model.layers.0.mlp.experts.$e.down_proj.weight", filled2(H, I, 0.02f))
+      mw.put("model.layers.0.mlp.shared_expert.gate_proj.weight", filled2(I, H, 0.01f))
+      mw.put("model.layers.0.mlp.shared_expert.up_proj.weight", filled2(I, H, 0.01f))
+      mw.put("model.layers.0.mlp.shared_expert.down_proj.weight", filled2(H, I, 0.01f))
+      val pipe = new DeepSeekPipeline(null); pipe.initModel(c, bb, mw, cpu, E, 2)
+      assert(pipe.useSigmoidRouting)
+      val x = Tensors.tensorOfFloats(Array.fill(2 * H)(0.5f)).reshape(2L, H.toLong)
+      val y = pipe.moeForward(x, 0)
+      val yA = Tensors.toFloatArray(y)
+      println(s"deepseek-moe out len=${yA.length} out0=${yA(0)} rowEq=${yA.take(H).sameElements(yA.drop(H))} describe=${pipe.describe}")
+      assert(y.size(0) == 2 && y.size(1) == H && yA.forall(v => java.lang.Float.isFinite(v)) && yA.take(H).sameElements(yA.drop(H)))
+      x.close(); y.close(); pipe.close()
+    }
+    { // MiniMax / Kimi: no exact JavaCPP module -> architecture guard must refuse loudly
+      val mm = new MiniMaxPipeline(null); val km = new KimiPipeline(null)
+      println(s"minimax=${mm.describe} kimi=${km.describe}")
+      val mmHits = UnsupportedArch.classify(List("model.layers.0.mlp.experts.0.gate_proj.weight", "model.layers.0.A_log"))
+      val kmHits = UnsupportedArch.classify(List("model.layers.0.self_attn.q_a_proj.weight", "model.layers.0.self_attn.kv_a_proj_with_mqa.weight"))
+      println(s"minimax hits=$mmHits kimi hits=$kmHits")
+      assert(mmHits.exists(_.contains("MoE")) && mmHits.exists(_.contains("linear")))
+      assert(kmHits.exists(_.contains("MLA")))
+      var mmThrew = false; var kmThrew = false
+      try UnsupportedArch.requireGone("MiniMax", List("model.layers.0.A_log")) catch case _: IllegalStateException => mmThrew = true
+      try UnsupportedArch.requireGone("Kimi", List("model.layers.0.self_attn.o_lora.weight")) catch case _: IllegalStateException => kmThrew = true
+      assert(mmThrew && kmThrew); mm.close(); km.close()
+    }
+    println(s"pipeline detect qwen=${Pipelines.detect(Path.of("/home/muller/models/Qwen3-0.6B"))}")
+    assert(Pipelines.detect(Path.of("/home/muller/models/Qwen3-0.6B")) == "Qwen")
+
     // accel essence modules (inferrax/llama.cpp/llmfit/strata/Splash)
     println(f"hardwareFit=${HardwareFit.plan(600000000L,28,8,128,8L<<30,4096,20)} chunked=${HardwareFit.chunkedPrefill(50000,4096).mkString(",")}")
     { val pc=new PrefixCache(64,16); val pk=new PagedKvCache(16,64); val eb=pk.allocate("a",32); pc.insert(Array.tabulate(32)(identity),eb); println(s"prefix lookup=${pc.lookup(Array.tabulate(32)(identity))} paged=${pk.statsJson} prefixStats=${pc.statsJson}"); val ep=new ExpertTierPlanner(1L<<30); println(s"expertTier=${ep.touch("e0",1024)} ${ep.statsJson}"); pk.freeSeq("a") }
     println(f"fusedRms=${ { val x=Tensors.tensorOfFloats(Array(1f,2f,3f,4f)); val w=Tensors.tensorOfFloats(Array(1f,1f,1f,1f)); val r=FusedOps.rmsNorm(x,w,1e-6); try Tensors.toFloatArray(r).mkString(",") finally {x.close();w.close();r.close()} } }")
+
+    // ==== ChatTemplates: official HF Jinja parity (Qwen3/VL verified vs transformers) ====
+    {
+      import ChatTemplates.*
+      val q3s = render(Family.Qwen3, Seq(ChatMsg("system", text = "You are helpful."), ChatMsg("user", text = "你好，请介绍自己。")))
+      assert(q3s == "<|im_start|>system\nYou are helpful.<|im_end|>\n<|im_start|>user\n你好，请介绍自己。<|im_end|>\n<|im_start|>assistant\n", s"qwen3 sysuser mismatch: $q3s")
+      val q3vlImg = render(Family.Qwen3VL, userWithImage("请描述这张图片。"))
+      assert(q3vlImg == "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>请描述这张图片。<|im_end|>\n<|im_start|>assistant\n", s"qwen3vl image mismatch: $q3vlImg")
+      val qOmni = render(Family.QwenOmni, userWithParts(ImagePart(), AudioPart(), TextPart("描述媒体内容。")))
+      assert(qOmni.contains("<|vision_bos|><|IMAGE|><|vision_eos|>") && qOmni.contains("<|audio_bos|><|AUDIO|><|audio_eos|>"), s"qwen-omni mismatch: $qOmni")
+      assert(promptForUser(Family.Qwen3, "你好，请介绍自己。") == "<|im_start|>user\n你好，请介绍自己。<|im_end|>\n<|im_start|>assistant\n")
+      assert(render(Family.DeepSeekV3, userText("你好")) == "<｜begin▁of▁sentence｜><｜User｜>你好<｜Assistant｜>")
+      assert(render(Family.DeepSeekV2, userText("你好")) == "<｜begin▁of▁sentence｜>User: 你好\n\nAssistant:")
+      assert(render(Family.Glm4, userOnlyGlm()) == "[gMASK]<|user|>\n你好，请介绍自己。<|assistant|>")
+      assert(render(Family.KimiVL, userWithImage("看图")).contains("<|media_start|>image<|media_content|><|media_pad|><|media_end|>"))
+      assert(render(Family.MiniMax, userText("你好")).startsWith("<beginning_of_sentence>user name=user\n"))
+      assert(render(Family.Claude, userText("你好")) == "Human: 你好\n\nAssistant:")
+      assert(render(Family.Gemma, userText("你好")) == "<start_of_turn>user\n你好<end_of_turn>\n<start_of_turn>model\n")
+      assert(render(Family.GptOss, userText("你好")).contains("<|start|>user<|message|>你好<|end|>"))
+      assert(detect(Path.of("/home/muller/models/Qwen3-0.6B")) == Family.Qwen3)
+      assert(detect(Path.of("/home/muller/models/Qwen3-VL-2B-Instruct")) == Family.Qwen3VL)
+      println(s"chatTemplates qwen3len=${q3s.length} vlImg=${q3vlImg.length} omni=${qOmni.length} detectQwen3=${detect(Path.of("/home/muller/models/Qwen3-0.6B"))}")
+      def userOnlyGlm(): Seq[ChatMsg] = userText("你好，请介绍自己。")
+    }
     println("ALL_INFERPEAK_PARITY_PASS")
 
 @main def main(args: String*): Unit =
@@ -252,10 +363,10 @@ object Parity:
     pipe.open()
     try
       // warmup
-      val warm = pipe.generateText("<|im_start|>user\n你好，请简单介绍一下自己。<|im_end|>\n<|im_start|>assistant\n", 8)
+      val warm = pipe.generateText(ChatTemplates.promptForUser(dir, "你好，请简单介绍一下自己。"), 8)
       println(s"WARMUP: ${warm.take(120)}")
       // Official Qwen3 chat template (%s). Raw-text feeding degenerates under greedy
-      val chatPrompts = prompts.map(q => s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n")
+      val chatPrompts = prompts.map(q => ChatTemplates.promptForUser(dir, q))
       var totalOutTok = 0L; var totalPromptTok = 0L; var ok = 0
       val t0 = System.nanoTime()
       var idx = 0

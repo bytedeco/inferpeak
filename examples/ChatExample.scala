@@ -1,7 +1,7 @@
 package org.bytedeco.inferpeak.examples
 
 import java.nio.file.Path
-import org.bytedeco.inferpeak.QwenPipeline
+import org.bytedeco.inferpeak.{ChatTemplates, QwenPipeline}
 
 /** Single-turn chat example (needs a local Qwen3 checkpoint + CUDA).
   *
@@ -18,7 +18,7 @@ import org.bytedeco.inferpeak.QwenPipeline
   pipe.open()
   try
     val question = "请解释什么是人工智能，用通俗的语言。"
-    val chatPrompt = s"<|im_start|>user\n$question<|im_end|>\n<|im_start|>assistant\n"
+    val chatPrompt = ChatTemplates.promptForUser(dir, question)
     val answer = pipe.generateText(chatPrompt, maxNew)
     println(s"Q: $question")
     println(s"A: $answer")

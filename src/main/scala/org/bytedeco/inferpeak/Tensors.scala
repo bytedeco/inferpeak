@@ -125,6 +125,26 @@ object Tensors:
     val vec = new org.bytedeco.pytorch.TensorVector()
     try { parts.foreach(p => vec.push_back(p)); torch.cat(vec, dim) } finally vec.close()
 
+  def stack(parts: Seq[Tensor], dim: Long): Tensor =
+    val vec = new org.bytedeco.pytorch.TensorVector()
+    try { parts.foreach(p => vec.push_back(p)); torch.stack(vec, dim) } finally vec.close()
+
+  /** arange(0,n) as int64 on `dev` (null = CPU default). */
+  def arangeLong(n: Long, dev: Device = null): Tensor =
+    val o = opts(ScalarType.Long, dev); val sc = new Scalar(n)
+    try torch.arange(sc, o) finally { o.close(); sc.close() }
+
+  def scalar(value: Double): Scalar = new Scalar(value)
+  def scalarLongT(value: Long): Scalar = new Scalar(value)
+
+  /** Safe native scalar write without index_put_ (avoids ATen empty-index syntax error). */
+  def putIdx(t: Tensor, idx: Long, v: Double, dtype: ScalarType = ScalarType.Long): Unit =
+    val src = full(Array(1L), v, dtype, null)
+    val dst = t.narrow(0, idx, 1L).reshape(-1L)
+    try dst.copy_(src) finally { dst.close(); src.close() }
+
+
+
   // ---------------- safetensors: FAST loading (default) ----------------
 
   def shardFiles(dir: Path): Array[Path] =
@@ -172,13 +192,7 @@ object Tensors:
           // the signed-int ByteBuffer limit and silently corrupt tensors, so go
           // straight to per-tensor SafeOpen (mmap, one H2D copy per tensor).
           if java.nio.file.Files.size(shard) >= 1900000000L then
-            val so = SafeTensors.safeOpen(shard)
-            try
-              var i = 0
-              while i < keptKeys.size() do
-                putOne(keptKeys.get(i), so.getTensor(keptKeys.get(i)))
-                i += 1
-            finally so.close()
+            loadShardChunked(shard, keep, (k, t) => putOne(k, t))
           else
             val loaded = loader.loadAll()
             val it = loaded.entrySet().iterator()
@@ -196,11 +210,82 @@ object Tensors:
                 putOne(k, t)
               catch
                 case _: Throwable =>
-                  val so = SafeTensors.safeOpen(shard)
-                  try putOne(k, so.getTensor(k)) finally so.close()
+                  val oneKey = k
+                  loadShardChunked(shard, _ == oneKey, (kk, t) => putOne(kk, t))
               i += 1
       finally loader.close()
     out
+
+
+  // ---- chunked random-access shard reader (for shards >= ~1.9GB) ----
+  // FastSafeLoader.loadAll materializes one ByteBuffer for the whole shard
+  // (int limit) and SafeOpen reads the whole file with Files.readAllBytes;
+  // both OOM/corrupt a 4GB single-file checkpoint. This reader parses only
+  // the header, then streams each kept tensor in <=16MB chunks into a fresh
+  // CPU tensor (elements land at absolute file offsets, never through a
+  // whole-file array), finishing with one H2D copy in putOne.
+  private def scalarTypeOf(dt: String): ScalarType = dt match
+    case "BF16" => ScalarType.BFloat16
+    case "F16" => ScalarType.Half
+    case "F32" => ScalarType.Float
+    case "F64" => ScalarType.Double
+    case "I8" => ScalarType.Char
+    case "U8" => ScalarType.Byte
+    case "BOOL" => ScalarType.Bool
+    case "I16" => ScalarType.Short
+    case "I32" => ScalarType.Int
+    case "I64" => ScalarType.Long
+    case other => throw new IllegalArgumentException(s"unsupported safetensors dtype $other")
+  private def loadShardChunked(shard: Path, keep: String => Boolean, putOne: (String, Tensor) => Unit): Unit =
+    val raf = new java.io.RandomAccessFile(shard.toFile, "r")
+    try
+      val hdrLenArr = new Array[Byte](8)
+      raf.readFully(hdrLenArr)
+      val bb = java.nio.ByteBuffer.wrap(hdrLenArr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+      val hdrLen = bb.getLong()
+      require(hdrLen > 0 && hdrLen < (1L << 31), s"bad safetensors header length $hdrLen in $shard")
+      val hdrBytes = new Array[Byte](hdrLen.toInt)
+      raf.readFully(hdrBytes)
+      val hdr = new org.json.JSONObject(new String(hdrBytes, java.nio.charset.StandardCharsets.UTF_8))
+      val names = org.json.JSONObject.getNames(hdr)
+      val dataBase = 8L + hdrLen
+      val buf = new Array[Byte](1 << 24) // 16MB chunks
+      var loaded = 0
+      if names != null then
+        var ni = 0
+        while ni < names.length do
+          val key = names(ni); ni += 1
+          if key != "__metadata__" && keep(key) then
+            val ent = hdr.getJSONObject(key)
+            val offs = ent.getJSONArray("data_offsets")
+            val start = offs.getLong(0); val end = offs.getLong(1)
+            val nBytes = end - start
+            val shapeArr = ent.getJSONArray("shape")
+            val shape = new Array[Long](shapeArr.length)
+            var si = 0
+            while si < shape.length do { shape(si) = shapeArr.getLong(si); si += 1 }
+            val dt = scalarTypeOf(ent.getString("dtype"))
+            val t = empty(shape, dt, null)
+            try
+              val dst = t.data_ptr_byte()
+              try
+                var done = 0L
+                raf.seek(dataBase + start)
+                while done < nBytes do
+                  val n = math.min(buf.length.toLong, nBytes - done).toInt
+                  raf.readFully(buf, 0, n)
+                  val at = dst.position(done).asInstanceOf[BytePointer]
+                  at.put(buf, 0, n)
+                  done += n
+              finally dst.close()
+            catch
+              case e: Throwable =>
+                t.close()
+                throw e
+            putOne(key, t)
+            loaded += 1
+      println(s"[safetensors-chunked] $shard tensors=$loaded")
+    finally raf.close()
 
   def loadFileFast(path: Path): java.util.Map[String, Tensor] = SafeTensors.loadFileFast(path)
 

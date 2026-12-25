@@ -1,7 +1,7 @@
 package org.bytedeco.inferpeak.examples
 
 import java.nio.file.Path
-import org.bytedeco.inferpeak.QwenPipeline
+import org.bytedeco.inferpeak.{ChatTemplates, QwenPipeline}
 
 /** Continuous-batch example: N prompts share every weight read.
   *
@@ -19,7 +19,7 @@ import org.bytedeco.inferpeak.QwenPipeline
     "请用一句话介绍自己。",
     "中国的首都是哪里？为什么叫北京？",
     "为什么天空是蓝色的？")
-  val chatPrompts = questions.map(q => s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n")
+  val chatPrompts = questions.map(q => ChatTemplates.promptForUser(dir, q))
   val pipe = new QwenPipeline(dir)
   pipe.open()
   try

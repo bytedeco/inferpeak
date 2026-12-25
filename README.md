@@ -2,7 +2,7 @@
 
 # inferpeak
 
-A Scala 3 replica inference engine (`org.bytedeco.inferpeak`) that adopts the core architecture of inferrax — **incremental KV cache, batched prefill, batched decode, a continuous-batching scheduler, quantization codecs, MoE expert S-LRU caching, the DFlash2 depth model, and pure-Scala reimplementations of prism / Qwen / Qwen4 / Qwen35 / linear-attention and related modules** — while executing real Qwen3 generation on Linux/CUDA via JavaCPP PyTorch 2.16.
+A Scala 3 replica inference engine (`org.bytedeco.inferpeak`) that adopts the core architecture of TensorRT-LLM — **incremental KV cache, batched prefill, batched decode, a continuous-batching scheduler, quantization codecs, MoE expert S-LRU caching, the DFlash2 depth model, and pure-Scala reimplementations of prism / Qwen / Qwen4 / Qwen35 / linear-attention and related modules** — while executing real Qwen3 generation on Linux/CUDA via JavaCPP PyTorch 2.16.
 
 - Pure-Scala replications: quantization codecs, quant matrices, continuous-batching scheduler, Mistral/linear-attention helpers, MoE experts (S-LRU), DFlash2 depth model, Vision/Ui/Server/Checkpoint, and more (see the module mapping in [`REPLICA_MANIFEST.md`](REPLICA_MANIFEST.md)).
 - Tokenization: the nativebridge hand-transpiled Rust `tokenizers` crate (`org.bytedeco:tokenizers`), falling back to the JavaCPP `FastTokenizer` when unavailable.
@@ -42,13 +42,14 @@ Single-turn chat (the official Qwen3 ChatML template is mandatory; raw-text feed
 
 ```scala
 import java.nio.file.Path
-import org.bytedeco.inferpeak.QwenPipeline
+import org.bytedeco.inferpeak.{ChatTemplates, QwenPipeline}
 
-val pipe = new QwenPipeline(Path.of("/home/muller/models/Qwen3-0.6B"))
+val dir = Path.of("/home/muller/models/Qwen3-0.6B")
+val pipe = new QwenPipeline(dir)
 pipe.open()
 try {
   val q = "请解释什么是人工智能，用通俗的语言。"
-  val prompt = s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n"
+  val prompt = ChatTemplates.promptForUser(dir, q)
   println(pipe.generateText(prompt, 128))
 } finally pipe.close()
 ```
@@ -56,7 +57,7 @@ try {
 Batched generation (the source of aggregate throughput: 20 prompts share every weight read):
 
 ```scala
-val prompts = questions.map(q => s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n")
+val prompts = questions.map(q => ChatTemplates.promptForUser(dir, q))
 val (answers, genCounts, promptCounts) = pipe.generateBatch(prompts, 32, batchSize = 20)
 ```
 

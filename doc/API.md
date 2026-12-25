@@ -25,13 +25,18 @@ pipe.close()
 
 热路径要点：prefill 只算一次并写满 KV 缓冲区 `[B, nKv, cap, headDim]`；decode 每步只算 1 个 token；RoPE cos/sin 表每步只构建一次供 28 层复用；argmax 每步只做 1 次 GPU kernel + 1 次 D2H 拷贝；每个临时 `Tensor` 显式 `close()`，热循环内不做 `System.gc()`。EOS 默认 `{151645, 151643} ∪ {cfg.eosTokenId}`。
 
-官方 Qwen3 ChatML 模板（喂裸文本会在贪心下复读，已与 HF 逐 token 对拍）：
+官方 chat/prompt 模板统一走 `ChatTemplates`（喂裸文本会在贪心下复读，已与 HF transformers Jinja 逐字节对拍）：
+Qwen3/Qwen4、Qwen3-VL、Qwen2.5-Omni、DeepSeek-V2/V3、GLM-4/GLM-4-MoE(GLM-4.5)、Kimi/Kimi-VL、MiniMax、MiMo/MiMo-VL、Claude、Gemini/Gemma、GPT-OSS/Harmony。
 
-```text
-<|im_start|>user
-{问题}<|im_end|>
-<|im_start|>assistant
+```scala
+import org.bytedeco.inferpeak.ChatTemplates
+val prompt = ChatTemplates.promptForUser(dir, question)          // 按目录自动检测家族
+val imgPrompt = ChatTemplates.promptForUserImage(dir, caption)   // 图/音/视频占位符按家族展开
+val any = ChatTemplates.render(ChatTemplates.familyForAlias("gpt-oss"), msgs)
 ```
+
+多模态消息用 `ChatTemplates.userWithImage/Video/Audio(caption)` 或
+`userWithParts(ImagePart(), AudioPart(), TextPart(...))` 构造 `ChatMsg`。
 
 ## 2. Checkpoint（纯 Scala 读 safetensors）
 

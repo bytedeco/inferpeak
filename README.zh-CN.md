@@ -2,7 +2,7 @@
 
 # inferpeak
 
-Scala 3 复刻推理引擎（`org.bytedeco.inferpeak`），模仿 inferrax 的架构精髓：**增量 KV Cache、batched prefill、批量 decode、continuous batching scheduler、quant 编解码、experts SLRU、DFlash2 depth model、prism/Qwen/Qwen4/Qwen35/linear-attention 等纯 Scala 复刻模块**，在 Linux/CUDA 上用 JavaCPP PyTorch 2.16 真实执行 Qwen3 生成。
+Scala 3 复刻推理引擎（`org.bytedeco.inferpeak`），复刻 TensorRT-LLM 的架构精髓：**增量 KV Cache、batched prefill、批量 decode、continuous batching scheduler、quant 编解码、experts SLRU、DFlash2 depth model、prism/Qwen/Qwen4/Qwen35/linear-attention 等纯 Scala 复刻模块**，在 Linux/CUDA 上用 JavaCPP PyTorch 2.16 真实执行 Qwen3 生成。
 
 - 纯 Scala 复刻：量化编解码、量化矩阵、连续批调度、Mistral/线性注意力、MoE experts (S-LRU)、DFlash2 深度模型、Vision/Ui/Server/Checkpoint 等（映射表见 `REPLICA_MANIFEST.md`）。
 - Tokenizer：nativebridge 手工转译的 Rust `tokenizers`（`org.bytedeco:tokenizers`），缺失时回退 JavaCPP `FastTokenizer`。
@@ -42,13 +42,14 @@ sbt publishLocal   # 发布到 ~/.m2/repository/org/bytedeco/inferpeak/0.1.0-1.5
 
 ```scala
 import java.nio.file.Path
-import org.bytedeco.inferpeak.QwenPipeline
+import org.bytedeco.inferpeak.{ChatTemplates, QwenPipeline}
 
-val pipe = new QwenPipeline(Path.of("/home/muller/models/Qwen3-0.6B"))
+val dir = Path.of("/home/muller/models/Qwen3-0.6B")
+val pipe = new QwenPipeline(dir)
 pipe.open()
 try {
   val q = "请解释什么是人工智能，用通俗的语言。"
-  val prompt = s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n"
+  val prompt = ChatTemplates.promptForUser(dir, q)
   println(pipe.generateText(prompt, 128))
 } finally pipe.close()
 ```
@@ -56,7 +57,7 @@ try {
 批量生成（聚合吞吐来源：20 条共享每次权重读取）：
 
 ```scala
-val prompts = questions.map(q => s"<|im_start|>user\n$q<|im_end|>\n<|im_start|>assistant\n")
+val prompts = questions.map(q => ChatTemplates.promptForUser(dir, q))
 val (answers, genCounts, promptCounts) = pipe.generateBatch(prompts, 32, batchSize = 20)
 ```
 
