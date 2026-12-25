@@ -1,0 +1,213 @@
+========= TensorRT Edge-LLM ???????? =========
+engine dir   : /home/muller/qwen3_0.6b_edge_engine_fixed
+???       : 5
+????     : 4
+maxNewTokens : 96
+warmup/iters : 1/3
+context cache: false
+??         : ?? (temperature=0)
+======================================================
+[17:02:32.750] [INFO] [trtUtils.cpp:120:loadEdgellmPluginLib] TensorRT Edge-LLM plugin: /home/muller/.javacpp/cache/tensorrt-edge-llm-0.12.1-1.5.14-linux-x86_64.jar/org/bytedeco/edgellm/libNvInfer_edgellm_plugin.so
+[17:02:33.460] [INFO] [externalWeightManager.cpp:1125:report] Prepared 310 model weight tensor(s) and the embedding table from checkpoint in 578 ms (index 0 ms, validate 0 ms, map/register 334 ms, peak mapped source 33558528 bytes, arena 1192099840 bytes, aliases saved 311164928 bytes in 0 ms, transform 577 ms)
+[17:02:33.460] [INFO] [llmEngineConfig.cpp:1642:parseEngineConfig] reading /home/muller/qwen3_0.6b_edge_engine_fixed/config.json
+[17:02:33.461] [INFO] [llmRuntimeUtils.cpp:633:collectRopeConfig] Collected rope config: RopeConfig:  type: Default  rotaryScale: 1  rotaryTheta: 1e+06  partialRotaryFactor: 1  maxPositionEmbeddings: 40960
+[17:02:33.461] [INFO] [llmEngineConfig.cpp:1893:parseEngineConfig] LLMEngineConfig{ hiddenSize=1024 vocabSize=151936 outputVocabSize=151936 numDecoderLayers=28 numAttentionLayers=28 numKVHeads=8 headDim=128 rotaryDim=128 maxBatch=4 maxInputLen=1024 maxKVCapacity=2048 kvPoolPages=64 numSwaPages=0 swaKVCacheMode=full gemmaPleEnabled=false gemmaPleLayerCount=0 gemmaPleHiddenSize=0 padTokenId=-1 isSpecDecodeBase=false specDecodeType=0 loraRank=0 eosTokenIds=[151645,151643] layers=[0:kv(8x128,cap=0),1:kv(8x128,cap=0),2:kv(8x128,cap=0),3:kv(8x128,cap=0),4:kv(8x128,cap=0),5:kv(8x128,cap=0),6:kv(8x128,cap=0),7:kv(8x128,cap=0),8:kv(8x128,cap=0),9:kv(8x128,cap=0),10:kv(8x128,cap=0),11:kv(8x128,cap=0),12:kv(8x128,cap=0),13:kv(8x128,cap=0),14:kv(8x128,cap=0),15:kv(8x128,cap=0),16:kv(8x128,cap=0),17:kv(8x128,cap=0),18:kv(8x128,cap=0),19:kv(8x128,cap=0),20:kv(8x128,cap=0),21:kv(8x128,cap=0),22:kv(8x128,cap=0),23:kv(8x128,cap=0),24:kv(8x128,cap=0),25:kv(8x128,cap=0),26:kv(8x128,cap=0),27:kv(8x128,cap=0)] }
+[17:02:33.461] [INFO] [trtEngineExecutor.cpp:336:TrtEngineExecutor] loading engine file: /home/muller/qwen3_0.6b_edge_engine_fixed/llm.engine
+[17:02:33.501] [INFO] [TensorRT] [MS] Running engine with multi stream info
+[17:02:33.501] [INFO] [TensorRT] [MS] Number of aux streams is 2
+[17:02:33.501] [INFO] [TensorRT] [MS] Number of total worker streams is 3
+[17:02:33.501] [INFO] [TensorRT] [MS] The main stream provided by execute/enqueue calls is the first worker stream
+[17:02:33.661] [INFO] [TensorRT] [MemUsageChange] TensorRT-managed allocation in IExecutionContext creation: CPU +0, GPU +0, now: CPU 0, GPU 0 (MiB)
+[17:02:33.661] [INFO] [trtUtils.cpp:531:setNonBlockingAuxStreams] configured 2 non-blocking auxiliary stream(s) for execution context
+[17:02:33.661] [INFO] [trtEngineExecutor.cpp:359:TrtEngineExecutor] engine loaded successfully (379 I/O tensors)
+[17:02:33.661] [INFO] [modelArtifacts.cpp:212:loadFromEngineDir] Base EngineExecutor successfully loaded from /home/muller/qwen3_0.6b_edge_engine_fixed/llm.engine.
+[17:02:33.664] [INFO] [externalWeightManager.cpp:1329:validateAgainstEngine] Validated 310 external weight tensor(s) for base
+[17:02:33.664] [INFO] [modelArtifacts.cpp:68:loadTokenizer] Start loading tokenizer from model directory: /home/muller/qwen3_0.6b_edge_engine_fixed
+[17:02:33.807] [INFO] [tokenizer.cpp:584:loadVocabulary] Loaded 151643 vocabulary tokens
+[17:02:33.832] [INFO] [tokenizer.cpp:115:loadFromHF] Loaded 26 special tokens
+[17:02:33.846] [INFO] [tokenizer.cpp:143:loadFromHF] Successfully loaded tokenizer from /home/muller/qwen3_0.6b_edge_engine_fixed (vocab_size=151669)
+[17:02:33.851] [INFO] [modelArtifacts.cpp:71:loadTokenizer] Tokenizer successfully loaded from model directory: /home/muller/qwen3_0.6b_edge_engine_fixed
+[17:02:33.851] [INFO] [modelArtifacts.cpp:78:loadTokenizer] Loaded 2 EOS token IDs from config
+[17:02:33.851] [INFO] [runtimeCoordinator.cpp:75:RuntimeCoordinator] RuntimeCoordinator running single-device inline (no worker thread).
+[17:02:33.852] [INFO] [chatTemplate.cpp:671:load] Loaded provider Jinja chat template through Pantor Inja from /home/muller/qwen3_0.6b_edge_engine_fixed/chat_template.jinja
+[17:02:33.852] [INFO] [llmRankRuntime.cpp:328:initializeCommon] Runtime batch size set to: 4 (from engine bundle)
+[17:02:33.854] [INFO] [kvCacheManager.cpp:161:KVCacheManager] KVCacheManager(dtype=kHALF, layers=28, uniform=true) KV cache pool allocation: 939524096 bytes (896.00 MiB)
+[17:02:33.855] [INFO] [ropeCache.cpp:147:getOrCreate] RopeCache: creating new entry (rotaryDim=128, maxSeqLen=2048)
+[17:02:33.857] [INFO] [llmRankRuntime.cpp:528:initializeCommon] Runtime tensors successfully allocated.
+[17:02:33.857] [INFO] [guidedDecoder.cpp:840:initialize] GuidedDecoder initialized: maxBatchSize=4 maxRowsPerSlot=1 outputVocabSize=151936 bitmaskSize=4748 reducedVocab=no bitmaskBuffers=0.14 MB
+[17:02:33.857] [INFO] [llmRankRuntime.cpp:729:initializeCommon] Setup shared execution context memory: 142610432 bytes (base requires: 142610432, strategy requires: 0, vision requires: 0, audio requires: 0, action requires: 0)
+[17:02:33.857] [INFO] [runtimeCoordinator.cpp:320:operator()] [parallel rank 0/1] Runtime initialized.
+runtime ??: 0.98 s, maxBatch=4, maxInputLen=1024
+[17:02:33.867] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:34.131] [INFO] [trtEngineExecutor.cpp:615:captureGraph] captured graph (hash=0x8b62c735e0909167)
+[17:02:34.139] [INFO] [trtEngineExecutor.cpp:615:captureGraph] captured graph (hash=0x8fb59ef707d5e7dd)
+[17:02:34.147] [INFO] [trtEngineExecutor.cpp:615:captureGraph] captured graph (hash=0xc05084d3c550c602)
+[17:02:34.155] [INFO] [trtEngineExecutor.cpp:615:captureGraph] captured graph (hash=0x47f3e47a7699b78c)
+[17:02:34.156] [INFO] [decoderRegistry.cpp:141:captureCudaGraphs] Successfully captured decoding CUDA graphs for active decoding strategies.
+decode CUDA Graph: true
+
+---- ?? 1/5 (4 ?) ----
+  Q0: ????????????????
+[17:02:34.162] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:34.218] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 1: input=41 reused=0 (0%)  TTFT=48.1 ms  ?=560.3 ms  decode=5.4 ms/tok (185.5 tok/s)  gen=96
+[17:02:34.772] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:34.789] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:35.345] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:35.362] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:35.919] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:35.936] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 2: input=145 reused=0 (0%)  TTFT=9.2 ms  ?=564.5 ms  decode=5.8 ms/tok (171.1 tok/s)  gen=96
+[17:02:36.493] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:36.513] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:37.075] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:37.095] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:37.659] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:37.684] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 3: input=261 reused=0 (0%)  TTFT=12.7 ms  ?=638.9 ms  decode=6.6 ms/tok (151.7 tok/s)  gen=96
+[17:02:38.313] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:38.339] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:38.911] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:38.937] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:39.520] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:39.546] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 4: input=371 reused=0 (0%)  TTFT=13.7 ms  ?=587.3 ms  decode=6.0 ms/tok (165.6 tok/s)  gen=96
+[17:02:40.122] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:40.152] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:40.737] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:40.767] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+
+---- ?? 2/5 (4 ?) ----
+  Q0: ????? KV cache??????????
+[17:02:41.345] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:41.361] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 1: input=45 reused=0 (0%)  TTFT=8.6 ms  ?=571.3 ms  decode=5.9 ms/tok (168.9 tok/s)  gen=96
+[17:02:41.926] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:41.943] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:42.508] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:42.525] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:43.089] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:43.105] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 2: input=106 reused=0 (0%)  TTFT=8.3 ms  ?=568.0 ms  decode=5.9 ms/tok (169.7 tok/s)  gen=96
+[17:02:43.666] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:43.686] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:44.250] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:44.270] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:44.837] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:44.854] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 3: input=152 reused=0 (0%)  TTFT=8.9 ms  ?=569.3 ms  decode=5.9 ms/tok (169.5 tok/s)  gen=96
+[17:02:45.416] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:45.435] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:46.003] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:46.022] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:46.589] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:46.608] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 4: input=208 reused=0 (0%)  TTFT=10.2 ms  ?=572.9 ms  decode=5.9 ms/tok (168.8 tok/s)  gen=96
+[17:02:47.172] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:47.198] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:47.766] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:47.791] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+
+---- ?? 3/5 (4 ?) ----
+  Q0: ???????????????????????????
+[17:02:48.358] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:48.373] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 1: input=48 reused=0 (0%)  TTFT=7.8 ms  ?=562.6 ms  decode=5.8 ms/tok (171.2 tok/s)  gen=96
+[17:02:48.929] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:48.946] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:49.509] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:49.526] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:50.088] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:50.105] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 2: input=159 reused=0 (0%)  TTFT=8.9 ms  ?=570.0 ms  decode=5.9 ms/tok (169.3 tok/s)  gen=96
+[17:02:50.668] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:50.693] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:51.259] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:51.283] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:51.851] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:51.875] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 3: input=268 reused=0 (0%)  TTFT=12.7 ms  ?=577.7 ms  decode=5.9 ms/tok (168.1 tok/s)  gen=96
+[17:02:52.442] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:52.468] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:53.038] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:53.063] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:53.633] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:53.659] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 4: input=376 reused=0 (0%)  TTFT=13.5 ms  ?=582.5 ms  decode=6.0 ms/tok (167.0 tok/s)  gen=96
+[17:02:54.230] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:54.260] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:54.839] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:54.869] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+
+---- ?? 4/5 (4 ?) ----
+  Q0: ????????????????
+[17:02:55.451] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:55.466] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 1: input=45 reused=0 (0%)  TTFT=7.9 ms  ?=565.3 ms  decode=5.9 ms/tok (170.5 tok/s)  gen=96
+[17:02:56.025] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:56.042] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:56.603] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:56.620] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:57.181] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:57.197] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 2: input=88 reused=0 (0%)  TTFT=8.3 ms  ?=566.3 ms  decode=5.9 ms/tok (170.3 tok/s)  gen=96
+[17:02:57.756] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:57.774] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:58.337] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:58.354] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:58.917] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:58.936] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 3: input=201 reused=0 (0%)  TTFT=10.1 ms  ?=573.8 ms  decode=5.9 ms/tok (168.5 tok/s)  gen=96
+[17:02:59.501] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:02:59.526] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:00.095] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:00.120] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:00.689] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:00.714] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 4: input=312 reused=0 (0%)  TTFT=13.1 ms  ?=580.2 ms  decode=6.0 ms/tok (167.5 tok/s)  gen=96
+[17:03:01.283] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:01.312] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:01.884] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:01.913] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+
+---- ?? 5/5 (4 ?) ----
+  Q0: Java ? C++ ?????????
+[17:03:02.484] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:02.500] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 1: input=43 reused=0 (0%)  TTFT=9.2 ms  ?=562.0 ms  decode=5.8 ms/tok (171.8 tok/s)  gen=96
+[17:03:03.055] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:03.072] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:03.633] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:03.650] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:04.212] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:04.227] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 2: input=97 reused=0 (0%)  TTFT=8.2 ms  ?=567.2 ms  decode=5.9 ms/tok (170.0 tok/s)  gen=96
+[17:03:04.788] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:04.807] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:05.372] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:05.391] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:05.956] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:05.973] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 3: input=169 reused=0 (0%)  TTFT=9.2 ms  ?=571.0 ms  decode=5.9 ms/tok (169.1 tok/s)  gen=96
+[17:03:06.537] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:06.562] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:07.128] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:07.153] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:07.720] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:07.745] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+  ? 4: input=276 reused=0 (0%)  TTFT=12.9 ms  ?=579.2 ms  decode=6.0 ms/tok (167.8 tok/s)  gen=96
+[17:03:08.313] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:08.339] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:08.911] [INFO] [TensorRT] Switching optimization profile from: 1 to 0. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+[17:03:08.937] [INFO] [TensorRT] Switching optimization profile from: 0 to 1. Please ensure there are no enqueued operations pending in this context prior to switching profiles
+
+================ ?? ================
+????          : 40 (warmup ???)
+??? token      : 10,700
+????? token  : 0 (0.0%)
+TTFT       mean=11.6 ms  p50=10.4  p90=15.0  p99=15.8
+????? mean=578.0 ms  p50=576.4  p90=592.6  p99=598.7
+decode ?? 5.96 ms/tok -> 167.8 tok/s (??)
+decode ?? p50=5.95 ms -> 168.0 tok/s;  p90=6.07 ms -> 164.7 tok/s
+======================================
+[17:03:09.544] [INFO] [trtEngineExecutor.cpp:460:~TrtEngineExecutor] llm.engine: 5700 graph replays, 4 graphs cached

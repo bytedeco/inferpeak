@@ -128,16 +128,18 @@ RTX 4060 Laptop 8GB · maxNew=32 · zh/en=100, de/ja/ru/es/ko=50 (450 prompts) �
 
 ![i18n benchmark curves](results/i18n-bench/charts.png)
 
-| Model | Mode | inferpeak | llama.cpp | splash | TensorRT-LLM Executor |
-|---|---|---:|---:|---:|---:|
-| Qwen3-0.6B | batch=1 (zh) | **225.34** | 150.43 | 201.61 | **154.13** (conc=1) |
-| Qwen3-0.6B | batch=20 / conc=8 (zh) | 342.39 | 512.25 | 208.18 | **1024.20** (conc=8) |
+| Model | Mode | inferpeak | llama.cpp | splash | TensorRT-LLM Executor | TensorRT Edge-LLM (Java) |
+|---|---|---:|---:|---:|---:|---:|
+| Qwen3-0.6B | batch=1 (zh) | **225.34** | 150.43 | 201.61 | **154.13** (conc=1) | **168.0** p50 decode (178.1 mean, TTFT p50 10.4ms) |
+| Qwen3-0.6B | batch=20 / conc=8 (zh) | 342.39 | 512.25 | 208.18 | **1024.20** (conc=8) | — |
 | Qwen3.5-0.8B | batch=1 (zh) | N/A¹ | 84.27 | 87.42 | — |
 | Qwen2.5-3B | batch=1 (zh) | — | 36.46 | 77.84 | — |
 | Qwen2.5-3B | batch=20 (zh) | — | 300.76 | 74.90 | — |
 
 ¹ Inferpeak 0.8B safetensors (`Qwen3_5ForConditionalGeneration`) not handled; 3B has no local safetensors weights. TensorRT-LLM Executor (rebuilt KV engine, paged KV + in-flight batching): conc=1 154.47 tok/s per-stream (TTFT 207ms), conc=8 1024.20 tok/s aggregate (TTFT 239ms) — the earlier ~5 tok/s was the prefill-only no-KV-cache engine.
-GPT4All: FAIL all cells (SIGSEGV in `decodePrompt`). Inferrax: FAIL (no native `.so`). Edge-LLM: BLOCKED (undefined MLIR symbols, no definition in jar). QVAC: BLOCKED (`libtvm_ffi.so` absent). vLLM 0.6.6: `Qwen3ForCausalLM` unsupported; 0.11/SGLang install blocked by disk ENOSPC. Strata/llmfit: planning frameworks, no decode loop.
+GPT4All: FAIL all cells (SIGSEGV in `decodePrompt`). Inferrax: FAIL (no native `.so`). QVAC: BLOCKED (`libtvm_ffi.so` absent). vLLM 0.6.6: `Qwen3ForCausalLM` unsupported; 0.11/SGLang install blocked by disk ENOSPC. Strata/llmfit: planning frameworks, no decode loop.
+
+**TensorRT Edge-LLM (Java, FIXED 2026-12-25):** Qwen3-0.6B pure LLM engine (`llm.engine` 23MB, FP16, batch 4/input 1024/KV 2048) via JavaCPP `ChineseChatBenchmark` (5 conversations × 4 turns, warmup=1/iters=3, maxNew=96 greedy, decode CUDA graphs on): **40 counted turns, 10,700 input tokens, TTFT mean 11.6ms p50 10.4ms p90 15.0ms, decode mean 5.96ms/tok → 167.8 tok/s (p50 168.0, p90 164.7)**. Earlier blocker was JavaCPP `calloc` zeroing libstdc++ SSO `_M_p` + wrong `unordered_map` `_M_single_bucket` offset (+40→+48) + `repetitionPenalty` disp8 encoding bug — fixed by binary-patching `libjniRuntime.so` allocators (`scripts/patch_jni_ctors.py` in tensorrt-edge-llm-java repo). Log: `results/i18n-bench/logs/edge-qwen3-0.6b-zh-formal.log`. Note: Edge here is single-stream multi-turn (not batch=20 aggregate); do not conflate with conc=8 1024 tok/s.
 Full 7-language tables, CSV and logs: [`results/i18n-bench/REPORT.md`](results/i18n-bench/REPORT.md), [`results/i18n-bench/RESULTS.md`](results/i18n-bench/RESULTS.md), [`results/i18n-bench/results.csv`](results/i18n-bench/results.csv).
 
 ## Repository layout

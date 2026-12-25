@@ -126,16 +126,18 @@ RTX 4060 Laptop 8GB · maxNew=32 · 中/英各 100、德/日/俄/西/韩各 50�
 
 ![多语言压测曲线](results/i18n-bench/charts.png)
 
-| 模型 | 口径 | inferpeak | llama.cpp | splash | TensorRT-LLM Executor |
-|---|---|---:|---:|---:|---:|
-| Qwen3-0.6B | batch=1（中文） | **225.34** | 150.43 | 201.61 | **154.13**（conc=1） |
-| Qwen3-0.6B | batch=20 / conc=8（中文） | 342.39 | 512.25 | 208.18 | **1024.20**（conc=8） |
+| 模型 | 口径 | inferpeak | llama.cpp | splash | TensorRT-LLM Executor | TensorRT Edge-LLM (Java) |
+|---|---|---:|---:|---:|---:|---:|
+| Qwen3-0.6B | batch=1（中文） | **225.34** | 150.43 | 201.61 | **154.13**（conc=1） | **168.0** p50 decode（均值 178.1，TTFT p50 10.4ms） |
+| Qwen3-0.6B | batch=20 / conc=8（中文） | 342.39 | 512.25 | 208.18 | **1024.20**（conc=8） | — |
 | Qwen3.5-0.8B | batch=1（中文） | N/A¹ | 84.27 | 87.42 | — |
 | Qwen2.5-3B | batch=1（中文） | — | 36.46 | 77.84 | — |
 | Qwen2.5-3B | batch=20（中文） | — | 300.76 | 74.90 | — |
 
 ¹ Inferpeak 0.8B safetensors（`Qwen3_5ForConditionalGeneration`）未处理；3B 无本地 safetensors 权重。TensorRT-LLM Executor（今日重建 KV 引擎，paged KV + in-flight batching）：conc=1 单流 154.47 tok/s（TTFT 207ms），conc=8 聚合 1024.20 tok/s（TTFT 239ms）——此前约 5 tok/s 是无 KV 的 prefill-only 引擎，非资源竞争。
-GPT4All：全部 FAIL（`decodePrompt` SIGSEGV）。Inferrax：FAIL（无原生 `.so`）。Edge-LLM：阻塞（MLIR 符号无定义）。QVAC：阻塞（缺 `libtvm_ffi.so`）。vLLM 0.6.6 不支持 `Qwen3ForCausalLM`；0.11/SGLang 安装因磁盘空间不足（ENOSPC）未完成。Strata/llmfit 为规划框架，无自有 decode 循环。
+GPT4All：全部 FAIL（`decodePrompt` SIGSEGV）。Inferrax：FAIL（无原生 `.so`）。QVAC：阻塞（缺 `libtvm_ffi.so`）。vLLM 0.6.6 不支持 `Qwen3ForCausalLM`；0.11/SGLang 安装因磁盘空间不足（ENOSPC）未完成。Strata/llmfit 为规划框架，无自有 decode 循环。
+
+**TensorRT Edge-LLM (Java，已修复 2026-12-25)：** Qwen3-0.6B 纯 LLM 引擎（`llm.engine` 23MB，FP16，batch 4/input 1024/KV 2048）经 JavaCPP `ChineseChatBenchmark`（5 会话 × 4 轮，warmup=1/iters=3，maxNew=96 贪心，decode CUDA 图开）：**40 轮计数、输入 10,700 token、TTFT 均值 11.6ms p50 10.4ms p90 15.0ms、decode 均值 5.96ms/tok → 167.8 tok/s（p50 168.0，p90 164.7）**。此前阻塞是 JavaCPP `calloc` 把 libstdc++ SSO `_M_p` 清零 + `unordered_map` 的 `_M_single_bucket` 偏移错误（+40→+48）+ `repetitionPenalty` disp8 编码写错——用二进制补丁修 `libjniRuntime.so` 分配器（tensorrt-edge-llm-java 仓 `scripts/patch_jni_ctors.py`）。日志：`results/i18n-bench/logs/edge-qwen3-0.6b-zh-formal.log`。注：此处 Edge 是单流多轮口径，不是 batch=20 聚合，勿与 conc=8 的 1024 tok/s 混比。
 7 语言全表、CSV 与日志见 [`results/i18n-bench/REPORT.md`](results/i18n-bench/REPORT.md)、[`results/i18n-bench/RESULTS.md`](results/i18n-bench/RESULTS.md)、[`results/i18n-bench/results.csv`](results/i18n-bench/results.csv)。
 
 ## 目录
